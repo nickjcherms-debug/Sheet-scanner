@@ -1,0 +1,52 @@
+# Builds the Android app (signed .apk) and the installable web app, and publishes both on GitHub Pages.
+# Runs on every push to main, or by hand from the Actions tab.
+name: Build and publish
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Build the web app
+        working-directory: mobile
+        run: npm ci && node build-web.js && npx cap sync android
+      - name: Restore the signing key
+        env: { KEYSTORE_B64: "${{ secrets.ANDROID_KEYSTORE_B64 }}" }
+        run: echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Build the signed Android app
+        working-directory: mobile/android
+        env:
+          SIGNING_KEYSTORE: ${{ runner.temp }}/release.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SIGNING_KEY_ALIAS: sheetscanner
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.3.${{ github.run_number }}
+        run: chmod +x gradlew && ./gradlew --no-daemon assembleRelease
+      - name: Check the signature
+        run: |
+          APK=mobile/android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "$APK"
+          mkdir -p mobile/www/download && cp "$APK" mobile/www/download/SheetScanner.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: SheetScanner-android, path: mobile/www/download/SheetScanner.apk }
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: mobile/www }
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.deployment.outputs.page_url }}install.html" }
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
