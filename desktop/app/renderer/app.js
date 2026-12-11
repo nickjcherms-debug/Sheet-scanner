@@ -16,7 +16,7 @@ const Q = [], LOG = []; const tally = { ok: 0, rv: 0, x: 0 };
 let saveT = null, saving = Promise.resolve();
 function save(now_) { clearTimeout(saveT); const run = () => { saving = saving.then(() => api.save(S)).catch(e => { toast('Could not save. Check the log folder.'); api.log('error', 'save ' + e); }); };
   if (now_) run(); else saveT = setTimeout(run, 250); }
-function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 3600); }
+function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms || 3600); }
 const getA = id => S.assessments.find(a => a.id === id);
 const settings = () => S.settings;
 function defaults() {
@@ -54,9 +54,9 @@ document.addEventListener('click', e => { const g = e.target.closest('[data-guid
 /* tips: one short "what to do here" note per screen, dismissible */
 const TIPS = {
   edit: ['Make the answer sheet here.', 'Name it, set the number of questions, click the right answer for each one (or type the key), then print. The preview on the right is exactly what prints.', 'make'],
-  scan: ['Slide one sheet at a time under the camera.', 'Let go so it lies flat. When the outline turns green the scanner reads it, beeps, and shows what it read. Remove the sheet, then slide in the next. Copier PDFs and phone photos can be dropped in the box below.', 'scan'],
+  scan: ['Slide one sheet at a time under the camera.', 'Let go so it lies flat and follow the message (Move closer, Hold still). When the outline turns green the scanner reads it, clicks, and shows what it read. A student who already has a score is not counted twice. Copier PDFs and phone photos can be dropped in the box below.', 'scan'],
   review: ['Settle anything the scanner wasn\'t sure about.', 'Look at the picture, pick what you see, press Enter. Letters and numbers on the keyboard pick answers; Backspace leaves it blank.', 'review'],
-  results: ['Scores, question analysis and exports.', 'Pick a class to see who hasn\'t turned in a sheet. Save a CSV for your gradebook or print result slips to hand back (IDs only, no names).', 'results'],
+  results: ['Scores, question analysis and exports.', 'Pick a class to see who hasn\'t turned in a sheet. Email the CSV files (Aeries import, scores, question analysis, answers) or print result slips to hand back (IDs only, no names).', 'results'],
   settings: ['Camera, reading sensitivity, rosters, backups and sync.', 'If marks are being missed, raise the sensitivity. If the camera isn\'t found, use Check again and the troubleshooting steps.', 'camera'] };
 function renderTip(v) { const t = TIPS[v], hid = (S && settings().tipsHidden) || {}; const box = $('#tipbar'); if (!t || hid[v]) { box.innerHTML = ''; return; }
   box.innerHTML = `<div class="tip"><div><b>${t[0]}</b> ${t[1]} <a data-guide="g-${t[2]}">Show me how</a></div><button class="x" data-tipx="${v}" aria-label="Hide this tip">Hide tip</button></div>`; }
@@ -244,6 +244,20 @@ const fname = a => a.name.replace(/[^\w\- ]+/g, '').trim() || a.id;
 
 /* ============ scanning ============ */
 let seq = 0;
+// Student ID: the bubbles are the answer; the handwritten boxes are only a cross-check (never an automatic override).
+function idCheck(sh, d, loc) {
+  let w = null; try { w = SS.readWritten && SS.readWritten(loc); } catch (e) { api.log('warn', 'written id ' + e); }
+  const sure = w ? w.map(x => x && x.p >= .97 ? x.d : null) : [], wid = sure.length === 6 && sure.every(x => x !== null) ? sure.join('') : null;
+  const shown = w && w.some(Boolean) ? w.map((x, i) => sure[i] !== null && sure[i] !== undefined ? sure[i] : x ? '?' : '_').join('') : ''; sh.written = shown;
+  const rostered = (S.rosters || []).some(r => r.ids.length), crop = SS.idCrop(loc), note = shown ? ` The handwritten ID looks like ${shown}.` : '';
+  if (!sh.id) { const digits = (d.digits || [null, null, null, null, null, null]).map((x, i) => x !== null && x !== undefined ? x : sure[i] !== undefined ? sure[i] : null);
+    sh.issues.push({ kind: 'id', msg: 'The bubbled student ID could not be read.' + (digits.some((x, i) => x !== null && (d.digits || [])[i] == null) ? ' Digits from the handwritten boxes were filled in; check them.' : note), digits, crop }); return; }
+  if (rostered && !onRoster(sh.id)) { const alt = wid && onRoster(wid) ? wid : null;
+    sh.issues.push({ kind: 'roster', msg: alt ? `Bubbled ID ${sh.id} isn't on any class roster, but the handwritten ID ${alt} is. Check which is right.` : `ID ${sh.id} isn't on any class roster.` + note, val: alt || sh.id, crop }); return; }
+  if (wid && wid !== sh.id && rostered && onRoster(wid)) { sh.issues.push({ kind: 'roster', msg: `The bubbles say ${sh.id}, but the handwritten ID reads ${wid}, and both are on a roster. Check which is right.`, val: sh.id, crop }); return; }
+  const differ = sure.filter((x, i) => x !== null && x !== undefined && String(x) !== sh.id[i]).length;
+  if (!rostered && differ >= 2) sh.issues.push({ kind: 'roster', msg: `The bubbles say ${sh.id}, but the handwritten ID looks like ${shown}. Check which is right.`, val: sh.id, crop });
+}
 function onRoster(id) { const rs = S.rosters || []; return !rs.length || rs.some(r => r.ids.includes(id)); }
 const viewOf = sh => { const a = getA(sh.assign); return a ? SS.versionView(a, sh.ver === 'B' ? 'B' : 'A') : null; };
 // locs: one or more located frames of the same sheet (camera bursts are averaged, then cross-checked).
@@ -254,13 +268,12 @@ function grade(sh, locs, a, ver) {
   sh.resp = d.resp; sh.id = d.id;   // resp is in this sheet's own question order until commit
   // reliability: a sheet that cannot be lined up shows many problems at once, or needed the maximum nudge
   const itemIssues = d.issues.filter(x => x.is !== 'blank').length, offs = Object.values(loc.offs || {}).concat([loc.idOff || [0, 0]]);
-  sh.unreliable = itemIssues > Math.max(5, view.items.length * .3) || offs.some(o => Math.abs(o[0]) > 1.6 || Math.abs(o[1]) > 1.6);
+  sh.unreliable = itemIssues > Math.max(5, view.items.length * .3) || (!d.id && d.issues.length > Math.max(5, view.items.length * .4)) || offs.some(o => Math.abs(o[0]) > 1.6 || Math.abs(o[1]) > 1.6);
   // frames that disagree on an answer: send that question to review instead of trusting the average
   const per = scs.length > 1 ? scs.map(x => SS.decide(x, view, settings().sens)) : [];
   if (per.length) view.items.forEach((_, i) => { if (d.resp[i] == null) return; const seen = new Set(per.map(p => p.resp[i] == null ? 'x' : p.resp[i].join(','))); if (seen.size > 1 && !d.issues.some(x => x.i === i)) { d.issues.push({ i, is: 'unclear', sug: d.resp[i] }); sh.resp[i] = null; } });
   if (per.length && d.id && per.some(p => p.id && p.id !== d.id)) { sh.id = null; d.digits = d.id.split('').map(Number); }
-  if (!sh.id) sh.issues.push({ kind: 'id', msg: 'The student ID could not be read', digits: d.digits, crop: SS.idCrop(loc) });
-  else if (!onRoster(sh.id)) sh.issues.push({ kind: 'roster', msg: `ID ${sh.id} isn't on any class roster`, val: sh.id, crop: SS.idCrop(loc) });
+  idCheck(sh, d, loc);
   const MSG = { multi: 'More than one bubble is filled', unclear: 'Two marks look alike (possible erasure)', light: 'A mark is too light to trust', blank: 'Nothing is bubbled' };
   d.issues.sort((x, y) => x.i - y.i).forEach(x => { if (x.is === 'blank' && !settings().flagBlank && view.items[x.i].t !== 'P') { sh.resp[x.i] = []; return; }
     sh.issues.push({ kind: 'item', i: x.i, is: x.is, msg: MSG[x.is] + (view.items[x.i].t === 'P' ? ' (short-answer points)' : ''), sug: x.sug, pick: [...x.sug], crop: SS.itemCrop(loc, view, x.i) }); });
@@ -281,8 +294,10 @@ function thumb(img) { const c = document.createElement('canvas'), s = Math.min(1
   const t = document.createElement('canvas'); t.width = img.width; t.height = img.height; t.getContext('2d').putImageData(img, 0, 0); c.getContext('2d').drawImage(t, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .8); }
 // frames: [{img, q}] of one sheet. Returns the sheet record, or {fail} for live camera frames that should be retried.
 function processFrames(frames, src, opt = {}) {
-  const locs = frames.map(f => SS.locate(f.img, f.q)).filter(l => l.ok); const first = frames[0];
-  if (!locs.length) { const loc0 = SS.locate(first.img, first.q); if (opt.live) return { fail: loc0.error }; const sh = { n: nextN(), src, issues: [{ kind: 'manual', msg: loc0.error + ' Enter this sheet by hand, or discard it and rescan.', thumb: thumb(first.img), aid: S.cur, ver: 'A', id: '', ans: [] }] }; addSheet(sh); return sh; }
+  const locs = frames.map(f => SS.locateSmart(f.img, f.q, { quad: f.quad })).filter(l => l.ok); const first = frames[0];
+  if (!locs.length) { const loc0 = SS.locateSmart(first.img, first.q, { quad: first.quad }); if (opt.live) return { fail: loc0.error };
+    // Nothing that looks like an answer sheet (no QR code, no corner squares): skip it instead of filling Review with junk.
+    if (!first.q && !SS.findQR(first.img)) { const sh = { n: nextN(), src, issues: [], notSheet: true, discarded: true, thumb: thumb(first.img) }; tally.x++; LOG.unshift(sh); renderLog(); return sh; } const sh = { n: nextN(), src, issues: [{ kind: 'manual', msg: loc0.error + ' Enter this sheet by hand, or discard it and rescan.', thumb: thumb(first.img), aid: S.cur, ver: 'A', id: '', ans: [] }] }; addSheet(sh); return sh; }
   const loc = locs[0], same = locs.filter(l => l.code && loc.code && l.code.id === loc.code.id && l.code.ver === loc.code.ver); const use = loc.code ? same : [loc];
   const sh = { n: nextN(), src, issues: [] }; const a = loc.code && getA(loc.code.id);
   if (a && loc.code.layout !== SS.layoutKey(a)) { sh.issues.push({ kind: 'manual', msg: 'This sheet was printed before the number of questions changed, so its layout no longer matches. Enter it by hand.', thumb: SS.pageCrop(loc), aid: a.id, ver: loc.code.ver || 'A', id: '', ans: [] }); }
@@ -290,19 +305,24 @@ function processFrames(frames, src, opt = {}) {
   else if (!a) { sh._loc = loc; sh.issues.push({ kind: 'assign', msg: loc.code ? `Sheet code ${loc.code.id} isn't one of the assessments on this computer. Choose which assessment this is.` : 'The QR code could not be read. Choose which assessment this is.', aid: S.cur, ver: (loc.code && loc.code.ver) || 'A', crop: SS.pageCrop(loc) }); }
   else { grade(sh, use, a, loc.code.ver);
     if (sh.unreliable) { if (opt.live) return { fail: 'The sheet could not be lined up reliably.' };
-      sh.issues = [{ kind: 'manual', msg: 'This sheet could not be lined up reliably (folded, cut off, or blurry). Rescan it, or enter it by hand.', thumb: SS.pageCrop(loc), aid: a.id, ver: sh.ver || 'A', id: sh.id || '', ans: (sh.resp || []).map(r => r || []) }]; } }
-  if (loc.ppm < 2.6 && opt.live) sh.lowres = true;
+      sh.issues = [{ kind: 'manual', msg: (loc.srcPpm || loc.ppm) < 2.6 ? 'This photo was taken too far away to read the bubbles reliably. Retake it closer (the sheet should fill most of the picture), or enter it by hand.' : 'This sheet could not be lined up reliably (folded, cut off, or blurry). Rescan it, or enter it by hand.', thumb: SS.pageCrop(loc), aid: a.id, ver: sh.ver || 'A', id: sh.id || '', ans: (sh.resp || []).map(r => r || []) }]; } }
+  if ((loc.srcPpm || loc.ppm) < 2.6 && opt.live) sh.lowres = true;
   addSheet(sh); showLast(sh); return sh;
 }
 const processImage = (img, src, opt = {}) => processFrames([{ img, q: opt.qr }], src, opt);
 function showLast(sh) { const box = $('#last'); if (!box) return; if (!sh.preview) { box.hidden = true; return; } box.hidden = false; box.querySelector('img').src = sh.preview;
-  box.querySelector('.cap').textContent = sh.done ? `ID ${sh.id}: ${sh.score.s} / ${sh.score.p}. Green rings show what was read.` : `Sent to Review: ${sh.issues.length} item${sh.issues.length > 1 ? 's' : ''} (orange boxes) need a look.`; }
+  box.querySelector('.cap').textContent = sh.rejected ? (sh.dupSame ? `ID ${sh.id} was already scanned. Ignored.` : `ID ${sh.id} already has a score, so this repeat was not counted.`) : sh.done ? `ID ${sh.id}: ${sh.score.s} / ${sh.score.p}. Green rings show what was read.` : `Sent to Review: ${sh.issues.length} item${sh.issues.length > 1 ? 's' : ''} (orange boxes) need a look.`; }
 function nextN() { seq = Math.max(seq, ...Q.map(x => x.n), 0) + 1; return seq; }
 function addSheet(sh) { LOG.unshift(sh); if (!sh.issues.length) commit(sh); else { Q.push(sh); tally.rv++; persistQ(); } renderLog(); renderBadge(); if (CURVIEW === 'review') renderReview(); }
 function commit(sh) {
   const a = getA(sh.assign); if (!a) { toast('That assessment was deleted'); return; }
   const base = SS.toBase(viewOf(sh), sh.resp);
   const sc = SS.score(a, base); const R = S.results[a.id] || (S.results[a.id] = {}); const prev = R[sh.id];
+  // Repeat submissions: a second sheet for an ID that already has a score is not counted (unless the teacher chooses otherwise).
+  if (prev && !sh.allowReplace) { const pol = settings().dupPolicy || 'reject', same = JSON.stringify(prev.resp || null) === JSON.stringify(base);
+    if (same || pol === 'reject') { sh.rejected = true; sh.dupSame = same; sh.score = { s: prev.s, p: prev.p }; sh._loc = null; sh.issues = []; const qi = Q.indexOf(sh); if (qi >= 0) { Q.splice(qi, 1); tally.rv--; } tally.x++; persistQ();
+      toast(same ? `ID ${sh.id} was already scanned (same sheet). Ignored.` : `ID ${sh.id} already has a score (${prev.s} / ${prev.p}). This repeat was not counted.`); return 'dup'; }
+    if (pol === 'ask') { sh.issues.push({ kind: 'dup', msg: `ID ${sh.id} already has a score of ${prev.s} / ${prev.p} from ${new Date(prev.t).toLocaleDateString()}. This sheet scores ${sc.s} / ${sc.p}.` }); if (Q.indexOf(sh) < 0) { Q.push(sh); tally.rv++; } persistQ(); return 'ask'; } }
   const hist = prev ? [...(prev.history || []), { s: prev.s, p: prev.p, t: prev.t, src: prev.src }].slice(-10) : [];
   R[sh.id] = { s: sc.s, p: sc.p, sec: sc.sec, t: now(), resp: base, ver: sh.ver || '', src: sh.src, kh: keyHash(a), history: hist };
   delete S.deleted.r[a.id + '/' + sh.id]; save();
@@ -317,7 +337,8 @@ async function regrade(a) { await api.backup('before-regrade'); let n = 0; const
 /* camera */
 const CAM = { stream: null, state: 'unknown', msg: '', devices: [], timer: null, armed: true, miss: 0, busy: false, wanted: false, res: '' };
 const video = $('#video'), ov = $('#overlay'), work = document.createElement('canvas');
-function setStatus(t, cls, t2) { const s = $('#status'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); if (t2 != null) $('#status2').textContent = t2; }
+function setStatus(t, cls, t2) { const s = $('#status'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); if (t2 != null) $('#status2').textContent = t2;
+  const c = $('#camsay'); if (c) { c.hidden = !CAM.stream; c.textContent = t; c.className = 'camsay' + (cls ? ' ' + cls : ''); } }   // the message also sits on the camera picture, where a teacher holding a phone is looking
 function chip() { const c = $('#devchip'); const map = { ok: ['ok', `Camera ready${CAM.res ? ' · ' + CAM.res : ''}`], live: ['ok', 'Camera on'], none: ['bad', 'No camera'], disconnected: ['bad', 'Camera disconnected'], blocked: ['bad', 'Camera blocked'], lowres: ['warn', 'Camera: low resolution'], unknown: ['', WEB ? 'Camera: tap Start on Scan' : 'Checking camera…'] };
   const [cls, txt] = map[CAM.state] || map.unknown; c.className = 'devchip ' + cls; c.querySelector('span').textContent = txt; $('#set-badge').textContent = ['none', 'disconnected', 'blocked'].includes(CAM.state) ? '!' : ''; banners(); if (CURVIEW === 'settings') renderSettings(); }
 async function listDevices() { try { CAM.devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) { CAM.devices = []; } fillPick(); return CAM.devices; }
@@ -342,10 +363,12 @@ async function startCam(silent) {
   video.srcObject = CAM.stream; video.hidden = false; $('#cam-idle').hidden = true; await video.play().catch(() => {});
   $('#cam-toggle').textContent = 'Stop camera'; $('#cam-snap').disabled = false; CAM.armed = true; CAM.miss = 0; CAM.wanted = true; chip();
   setStatus('Ready for a sheet', '', CAM.state === 'lowres' ? `Low camera resolution (${CAM.res}). Fill more of the view with the sheet, or use a higher-resolution camera.` : 'Slide a sheet under the camera. Keep all four corner squares in view.');
+  try { actx = actx || new AudioContext(); actx.resume(); } catch (e) {}   // iPhone/iPad only allow sound after a tap
+  if (SS.loadCV) SS.loadCV().catch(e => api.log('warn', 'page detection off: ' + e.message));
   tick(); return true;
 }
 function stopCam(keepWanted) { if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop()); CAM.stream = null; clearTimeout(CAM.timer); if (!keepWanted) CAM.wanted = false;
-  video.hidden = true; $('#cam-idle').hidden = false; $('#cam-toggle').textContent = 'Start camera'; $('#cam-snap').disabled = true; ov.getContext('2d').clearRect(0, 0, ov.width, ov.height);
+  video.hidden = true; $('#cam-idle').hidden = false; $('#camsay').hidden = true; $('#cam-toggle').textContent = 'Start camera'; $('#cam-snap').disabled = true; ov.getContext('2d').clearRect(0, 0, ov.width, ov.height);
   if (!keepWanted) { if (CAM.state === 'live' || CAM.state === 'lowres') CAM.state = 'ok'; chip(); setStatus('Camera off', '', 'Or upload scanned sheets below.'); } }
 navigator.mediaDevices && navigator.mediaDevices.addEventListener('devicechange', async () => {
   const before = CAM.devices.map(d => d.deviceId).join(); await listDevices(); if (before === CAM.devices.map(d => d.deviceId).join()) return;
@@ -362,37 +385,77 @@ $('#cam-flip').addEventListener('change', e => { settings().mirror = e.target.ch
 $('#cam-auto').addEventListener('change', e => { settings().autoscan = e.target.checked; save(); });
 function grab() { const w = video.videoWidth, h = video.videoHeight; if (!w) return null; work.width = w; work.height = h; const c = work.getContext('2d', { willReadFrequently: true }); c.save(); if ($('#cam-flip').checked) { c.translate(w, 0); c.scale(-1, 1); } c.drawImage(video, 0, 0); c.restore(); return c.getImageData(0, 0, w, h); }
 function drawOv(q, w, h, col) { const r = ov.getBoundingClientRect(); ov.width = r.width; ov.height = r.height; const c = ov.getContext('2d'); c.clearRect(0, 0, ov.width, ov.height); if (!q) { c.strokeStyle = 'rgba(255,255,255,.45)'; c.setLineDash([10, 8]); c.lineWidth = 2; const hh = ov.height * .9, ww = hh * 215.9 / 279.4; c.strokeRect((ov.width - ww) / 2, ov.height * .05, ww, hh); return; }
-  const s = Math.min(ov.width / w, ov.height / h), ox = (ov.width - w * s) / 2, oy = (ov.height - h * s) / 2; let pts = SS.qrCorners(q.location); if ($('#cam-flip').checked) pts = pts.map(p => [w - p[0], p[1]]);
-  c.strokeStyle = col; c.lineWidth = 4; c.beginPath(); pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](ox + p[0] * s, oy + p[1] * s)); c.closePath(); c.stroke(); }
-let actx; function beep(ok) { try { actx = actx || new AudioContext(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = ok ? 880 : 330; g.gain.value = .08; o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + (ok ? .12 : .25)); } catch (e) {} }
+  const s = Math.min(ov.width / w, ov.height / h), ox = (ov.width - w * s) / 2, oy = (ov.height - h * s) / 2, fl = $('#cam-flip').checked;
+  const poly = (pts, lw, fill) => { if (fl) pts = pts.map(p => [w - p[0], p[1]]); c.beginPath(); pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](ox + p[0] * s, oy + p[1] * s)); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } c.lineWidth = lw; c.stroke(); };
+  c.strokeStyle = col; c.lineJoin = 'round';
+  if (q.location) { poly(SS.qrCorners(q.location), 4); return; }
+  poly(q.pts, 5, col === '#3fbf75' ? 'rgba(63,191,117,.14)' : 'rgba(233,162,59,.12)'); if (q.qr && q.pts !== q.qr) poly(q.qr, 2); }
+// Sounds: a camera-shutter click on capture, then a rising chirp (scored), a single low tone (needs review) or a double low buzz (repeat / not counted).
+let actx; const soundOn = () => settings().sound !== false;
+function tone(f, t0, dur, vol = .08, type = 'sine') { const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, actx.currentTime + t0); g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + t0 + dur); o.connect(g).connect(actx.destination); o.start(actx.currentTime + t0); o.stop(actx.currentTime + t0 + dur + .02); }
+function shutter() { if (!soundOn()) return; try { actx = actx || new AudioContext(); const n = Math.round(actx.sampleRate * .06), b = actx.createBuffer(1, n, actx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+  const src = actx.createBufferSource(), g = actx.createGain(); g.gain.value = .35; src.buffer = b; src.connect(g).connect(actx.destination); src.start(); } catch (e) {} }
+function beep(kind) { if (kind === true) kind = 'ok'; else if (kind === false) kind = 'review';
+  try { navigator.vibrate && navigator.vibrate(kind === 'ok' ? 60 : kind === 'review' ? [80, 60, 80] : [200, 80, 200]); } catch (e) {}
+  if (!soundOn()) return; try { actx = actx || new AudioContext();
+    if (kind === 'ok') { tone(784, .07, .09); tone(1175, .16, .14); } else if (kind === 'review') tone(523, .07, .3); else { tone(196, .07, .16, .1, 'square'); tone(196, .3, .16, .1, 'square'); } } catch (e) {} }
 function flash() { const c = $('#cam'); c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); }
-// Live scanning: wait until the sheet is in view, still and sharp, then read 3 frames and combine them.
+// Live scanning: wait until the sheet is in view, still and sharp, then read 2 frames and combine them.
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const HOLD = { prev: null, still: 0, sharpMax: 0 };
-async function burstRead(img0, q0) {
-  const frames = [{ img: img0, q: q0 }];
-  for (let k = 0; k < 2; k++) { await sleep(130); const im = grab(); if (!im) break; const q = jsQR(im.data, im.width, im.height, { inversionAttempts: 'dontInvert' }); if (q && SS.parseQR(q.data)) frames.push({ img: im, q }); }
+const HOLD = { prev: null, still: 0, sharpMax: 0, noQR: 0, kind: '', full: 0 };
+async function burstRead(img0, q0, quad0) {
+  const frames = [{ img: img0, q: q0, quad: quad0 }];
+  for (let k = 0; k < 1; k++) { await sleep(130); const im = grab(); if (!im) break; const q = jsQR(im.data, im.width, im.height, { inversionAttempts: 'dontInvert' }); if (q && SS.parseQR(q.data)) frames.push({ img: im, q }); else if (!q0 && quad0) frames.push({ img: im, q: null, quad: (SS.findPage(im, 480) || {}).quad }); }
+  shutter();
   const sh = processFrames(frames, 'Camera', { live: true });
   if (sh.fail) { setStatus('Hold the sheet flat and still', 'bad', sh.fail + ' Keep all four corner squares in view.'); return false; }
-  CAM.armed = false; flash(); beep(!sh.issues.length);
-  if (sh.issues.length) setStatus(`Needs review (${sh.issues.length})`, 'bad', 'Saved to Review. Remove this sheet and slide in the next one.');
+  CAM.armed = false;
+  // the sheet that was just read, nudged or picked up again: ignore quietly
+  if (sh.rejected && sh.dupSame && CAM.last && CAM.last.id === sh.id && Date.now() - CAM.last.t < 30000) { setStatus(`ID ${sh.id} already read`, 'ok', 'Slide in the next sheet.'); CAM.last.t = Date.now(); if (LOG[0] === sh) { LOG.shift(); tally.x--; renderLog(); } return true; }
+  CAM.last = { id: sh.id, t: Date.now() }; flash(); beep(sh.rejected ? 'dup' : sh.issues.length ? 'review' : 'ok');
+  if (sh.rejected) setStatus(sh.dupSame ? `ID ${sh.id} already scanned` : `ID ${sh.id}: repeat not counted`, 'bad', sh.dupSame ? 'This exact sheet was already read. Slide in the next one.' : `This student already has ${sh.score.s} / ${sh.score.p}. Change "Repeat sheets" in Settings to replace scores instead.`);
+  else if (sh.issues.length) setStatus(`Needs review (${sh.issues.length})`, 'bad', 'Saved to Review. Remove this sheet and slide in the next one.');
   else setStatus(`ID ${sh.id}: ${sh.score.s} / ${sh.score.p}`, 'ok', 'Scored. Remove this sheet and slide in the next one.' + (sh.lowres ? ' Tip: the sheet looks small; move the camera closer for more reliable reading.' : ''));
   return true;
 }
+// Each tick: look for the page outline (OpenCV) and the QR code, coach the teacher, and capture once the sheet is
+// big enough, fully in view, still and sharp.
+const MINPPM = 2.6;   // below about 2.6 camera pixels per mm, bubbles are too small to read safely
+function pageInfo(pg, w) { if (!pg) return null; const q = pg.quad, d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const short = Math.min((d(q[0], q[1]) + d(q[2], q[3])) / 2, (d(q[1], q[2]) + d(q[3], q[0])) / 2); return { ppm: short / 215.9, edge: pg.edge, quad: q, frac: pg.frac }; }
+function guide(msg, why) { setStatus(msg, '', why); }
 function tick() { clearTimeout(CAM.timer); if (!CAM.stream) return; CAM.timer = setTimeout(async () => { if (CAM.busy || !$('#cam-auto').checked) { tick(); return; } CAM.busy = true;
-  try { const img = grab(); if (img) { const q = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' }); const ok = q && SS.parseQR(q.data);
-    if (!ok) { drawOv(null); CAM.miss++; HOLD.prev = null; HOLD.still = 0; if (CAM.miss >= 2 && !CAM.armed) { CAM.armed = true; HOLD.sharpMax = 0; setStatus('Ready for a sheet', '', 'Slide a sheet under the camera.'); } }
-    else { CAM.miss = 0; const qc = SS.qrCorners(q.location), side = Math.hypot(qc[0][0] - qc[1][0], qc[0][1] - qc[1][1]);
-      const move = HOLD.prev ? qc.reduce((t, p, i) => t + Math.hypot(p[0] - HOLD.prev[i][0], p[1] - HOLD.prev[i][1]), 0) / 4 / side : 1; HOLD.prev = qc;
-      const sharp = SS.sharpness(img, q); HOLD.sharpMax = Math.max(HOLD.sharpMax * .97, sharp);
-      HOLD.still = move < .012 ? HOLD.still + 1 : 0;
-      const steady = HOLD.still >= 2, focused = sharp >= HOLD.sharpMax * .8 && sharp > 4;
-      drawOv(q, img.width, img.height, !CAM.armed ? '#3fbf75' : steady && focused ? '#3fbf75' : '#e9a23b');
-      if (CAM.armed) { if (!steady) setStatus('Hold still…', '', 'Let go of the sheet so it lies flat.'); else if (!focused) setStatus('Focusing…', '', 'Waiting for a sharp picture.'); else { setStatus('Reading…', '', ''); await burstRead(img, q); HOLD.still = 0; } } } } }
+  try { const img = grab(); if (img) { const cvOn = !!SS.cvReady(), pg = cvOn ? SS.findPage(img, 480) : null, pi = pageInfo(pg);
+    // QR: near the page corners when the outline is visible (fast); otherwise on a reduced frame; full frame only without page detection
+    let q = pi ? SS.qrNearCorners(img, pi.quad) : null; if (!q && (!pi || ++HOLD.full % 3 === 0)) q = cvOn ? SS.qrSmall(img, 800) : jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' }); const ok = q && SS.parseQR(q.data);
+    const ref = pi ? pi.quad : ok ? SS.qrCorners(q.location) : null;   // the page outline is the steadier reference when it is visible
+    if (!ref) { drawOv(null); CAM.miss++; HOLD.prev = null; HOLD.still = 0; HOLD.noQR = 0; if (CAM.miss >= 1 && !CAM.armed) { CAM.armed = true; HOLD.sharpMax = 0; } if (CAM.armed && CAM.miss >= 2) guide('Point the camera at an answer sheet', 'Hold the phone or camera about 12 to 18 inches above the sheet.'); }
+    else { CAM.miss = 0; const side = Math.max(30, Math.hypot(ref[0][0] - ref[1][0], ref[0][1] - ref[1][1]));
+      const kind = pi ? 'pg' : 'qr', move = HOLD.prev && HOLD.kind === kind ? ref.reduce((t, p, i) => t + Math.hypot(p[0] - HOLD.prev[i][0], p[1] - HOLD.prev[i][1]), 0) / 4 / side : 1; HOLD.prev = ref; HOLD.kind = kind;
+      HOLD.still = move < (kind === 'qr' ? .012 : .006) ? HOLD.still + 1 : 0;
+      // a sheet swapped in without lifting the old one clear: a big move after a capture means a new sheet
+      if (!CAM.armed && move > .08 && move < 1) { CAM.armed = true; HOLD.sharpMax = 0; }
+      const sharp = ok ? SS.sharpness(img, q) : 10; if (ok) HOLD.sharpMax = Math.max(HOLD.sharpMax * .97, sharp);
+      const qc = ok && SS.qrCorners(q.location), ppm = pi && (!pi.edge || !ok) ? pi.ppm : Math.hypot(qc[0][0] - qc[1][0], qc[0][1] - qc[1][1]) / SS.QR.s;
+      const small = ppm < MINPPM, cut = pi && pi.edge && !ok, steady = HOLD.still >= 2, focused = !ok || (sharp >= HOLD.sharpMax * .8 && sharp > 4);
+      const good = !small && !cut && steady && focused, col = !CAM.armed || good ? '#3fbf75' : '#e9a23b';
+      drawOv({ pts: ref, qr: qc || null }, img.width, img.height, col);
+      if (CAM.armed) {
+        if (small) guide('Move closer', 'The sheet is too small in the picture to read the bubbles. Fill more of the view with it.');
+        else if (cut) guide('Fit the whole sheet in view', 'Part of the page is outside the picture. Keep all four corner squares in view.');
+        else if (!steady) guide('Hold still…', 'Let go of the sheet so it lies flat.');
+        else if (!focused) guide('Focusing…', 'Waiting for a sharp picture.');
+        else if (ok) { setStatus('Reading…', '', ''); await burstRead(img, q, pi && pi.quad); HOLD.still = 0; }
+        else { // the page is visible but its QR code is too small or blurred to read straight from the frame: straighten the page and look again
+          const r = SS.rectify(img, pi.quad), rq = r && SS.findQR(r);
+          if (rq && SS.parseQR(rq.data)) { setStatus('Reading…', '', ''); await burstRead(img, null, pi.quad); HOLD.still = 0; }
+          else if (++HOLD.noQR >= 4) { const l = r && SS.locate(r); if (!l || !l.ok) { guide("This isn't a Sheet Scanner answer sheet", 'No QR code or corner squares were found on this page. Use a sheet printed from Sheet Scanner.'); if (HOLD.noQR === 4) beep('dup'); } else guide('Hold still…', 'Reading the QR code…'); }
+          else guide('Hold still…', 'Finding the QR code…'); } } } } }
   catch (e) { api.log('error', 'tick ' + (e.stack || e)); }
   CAM.busy = false; tick(); }, 200); }
 $('#cam-snap').addEventListener('click', async () => { const img = grab(); if (!img) return; const q = SS.findQR(img);
-  if (q) { await burstRead(img, q); return; } const sh = processImage(img, 'Camera (manual capture)'); flash(); beep(!sh.issues.length); setStatus(sh.done ? `ID ${sh.id}: ${sh.score.s} / ${sh.score.p}` : 'Saved to Review', sh.done ? 'ok' : 'bad', ''); });
+  if (q) { await burstRead(img, q); return; } shutter(); const pg = SS.cvReady() ? SS.findPage(img) : null; const sh = processFrames([{ img, q: null, quad: pg && pg.quad }], 'Camera (manual capture)');
+  if (sh.notSheet) { beep('dup'); setStatus("That isn't a Sheet Scanner answer sheet", 'bad', 'No QR code or corner squares were found.'); return; } flash(); beep(sh.rejected ? 'dup' : sh.issues.length ? 'review' : 'ok'); setStatus(sh.done ? `ID ${sh.id}: ${sh.score.s} / ${sh.score.p}` : 'Saved to Review', sh.done ? 'ok' : 'bad', ''); });
 
 /* files */
 const drop = $('#drop'); ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
@@ -402,18 +465,19 @@ function canvasImg(src, w, h) { const s = Math.min(1, 2600 / Math.max(w, h)), c 
 async function handleFiles(files) { if (!files.length) return; const pr = $('#prog'); pr.hidden = false; const bar = pr.firstElementChild; const pages = []; setStatus('Reading files…', '', '');
   for (const f of files) { if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) { try { const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise; for (let p = 1; p <= pdf.numPages; p++) pages.push({ pdf, p, name: f.name }); } catch (e) { api.log('error', 'pdf ' + e); toast(`${f.name} could not be opened`); } }
     else if (f.type.startsWith('image/')) pages.push({ file: f, name: f.name }); }
-  let done = 0, ok = 0, rv = 0;
+  let done = 0, ok = 0, rv = 0, skip = 0;
+  if (pages.length && SS.loadCV) { setStatus('Getting ready…', '', 'Loading page detection'); try { await SS.loadCV(); } catch (e) { api.log('warn', 'page detection off: ' + e.message); } }
   for (const pg of pages) { try { let img;
       if (pg.pdf) { const page = await pg.pdf.getPage(pg.p), vp0 = page.getViewport({ scale: 1 }), sc = Math.min(2.4, 2200 / Math.max(vp0.width, vp0.height)), vp = page.getViewport({ scale: sc }); const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
         const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await page.render({ canvasContext: x, viewport: vp }).promise; img = x.getImageData(0, 0, c.width, c.height); }
       else { const b = await createImageBitmap(pg.file); img = canvasImg(b, b.width, b.height); }
-      const sh = processImage(img, pg.pdf ? `${pg.name}, page ${pg.p}` : pg.name); sh.done ? ok++ : rv++; }
+      const sh = processImage(img, pg.pdf ? `${pg.name}, page ${pg.p}` : pg.name); sh.notSheet || sh.rejected ? skip++ : sh.done ? ok++ : rv++; }
     catch (e) { api.log('error', 'read page ' + (e.stack || e)); toast(`Could not read ${pg.name}`); }
     done++; bar.style.width = (100 * done / pages.length) + '%'; setStatus(`Reading ${done} of ${pages.length}…`, '', ''); await new Promise(r => setTimeout(r, 0)); }
-  setStatus(`${pages.length} page${pages.length === 1 ? '' : 's'} read`, ok && !rv ? 'ok' : rv ? 'bad' : '', `${ok} scored, ${rv} sent to Review.`); setTimeout(() => { pr.hidden = true; bar.style.width = 0; }, 1200); }
+  setStatus(`${pages.length} page${pages.length === 1 ? '' : 's'} read`, ok && !rv ? 'ok' : rv ? 'bad' : '', `${ok} scored, ${rv} sent to Review.` + (skip ? ` ${skip} skipped (not an answer sheet, or a repeat).` : '')); setTimeout(() => { pr.hidden = true; bar.style.width = 0; }, 1200); }
 function renderLog() { $('#t-ok').textContent = tally.ok; $('#t-rv').textContent = tally.rv; $('#t-x').textContent = tally.x; $('#log-empty').hidden = LOG.length > 0;
-  $('#log').innerHTML = LOG.slice(0, 200).map(sh => { const a = getA(sh.assign); const st = sh.discarded ? 'x' : sh.done ? '' : 'rv';
-    const right = sh.discarded ? 'Discarded' : sh.done ? `${sh.score.s} / ${sh.score.p}` : `<button class="btn small" data-go="1">Review</button>`;
+  $('#log').innerHTML = LOG.slice(0, 200).map(sh => { const a = getA(sh.assign); const st = sh.discarded || sh.rejected ? 'x' : sh.done ? '' : 'rv';
+    const right = sh.notSheet ? 'Not an answer sheet' : sh.rejected ? (sh.dupSame ? 'Already scanned' : 'Repeat, not counted') : sh.discarded ? 'Discarded' : sh.done ? `${sh.score.s} / ${sh.score.p}` : `<button class="btn small" data-go="1">Review</button>`;
     return `<li><span class="dot ${st}"></span><div><b>${sh.id ? 'ID ' + esc(sh.id) : 'Sheet ' + sh.n}</b><small>${esc(a ? a.name : 'Assessment unknown')} · ${esc(sh.src)}</small></div><span class="sc">${right}</span></li>`; }).join(''); }
 $('#log').addEventListener('click', e => { if (e.target.dataset.go) show('review'); });
 
@@ -444,6 +508,7 @@ function issueHTML(sh, is, j, isCur) { const head = `<div class="issue${isCur ? 
     return `${head}<h4>Question ${is.i + 1}${baseNo}: ${esc(is.msg)}</h4><img src="${is.crop}" alt="Scan of question ${is.i + 1}" style="width:min(100%,360px)"><div class="row"><div class="chs">${choiceBtns(it, is.pick, is.sug, true)}</div><button class="btn small" data-act="blank">Leave blank</button><button class="btn small dark" data-act="ok">Confirm ${is.pick.length ? is.pick.map(k => lab[k]).join('') + (it.t === 'P' ? ' pts' : '') : 'blank'}</button></div>${it.t === 'S' ? '<p class="note" style="margin:6px 0 0">Select every bubble you see filled.</p>' : ''}</div>`; }
   if (is.kind === 'id' || is.kind === 'roster') { const val = is.kind === 'roster' ? is.val : (is.digits.every(d => d !== null) ? is.digits.join('') : '');
     return `${head}<h4>${esc(is.msg)}</h4><img src="${is.crop}" alt="Scan of the student ID area" style="width:min(100%,250px)"><div class="row"><input type="text" inputmode="numeric" maxlength="6" class="idin" value="${esc(val)}" placeholder="${is.digits ? is.digits.map(d => d == null ? '?' : d).join('') : ''}" style="width:140px;letter-spacing:.15em;font-weight:700" aria-label="Student ID"><button class="btn small dark" data-act="id">Confirm ID</button></div></div>`; }
+  if (is.kind === 'dup') return `${head}<h4>Repeat submission</h4><p style="margin:0 0 10px">${esc(is.msg)}</p><div class="row"><button class="btn small dark" data-act="dupkeep">Keep the first score</button><button class="btn small" data-act="dupnew">Use this new sheet instead</button></div></div>`;
   if (is.kind === 'assign') return `${head}<h4>${esc(is.msg)}</h4><img src="${is.crop}" alt="Scan of the sheet" style="width:min(100%,280px)"><div class="row"><select class="asel">${opts(is.aid)}</select><button class="btn small dark" data-act="assign">Use this assessment</button></div></div>`;
   if (is.kind === 'manual') { const ma = getA(is.aid) || S.assessments[0]; const mv = SS.versionView(ma, is.ver === 'B' ? 'B' : 'A');
     return `${head}<h4>${esc(is.msg)}</h4><img src="${is.thumb}" alt="The scanned image" style="width:min(100%,320px)"><div class="row" style="margin-bottom:8px"><label class="f">Assessment<select class="msel">${opts(ma.id)}</select></label>${ma.vB ? `<label class="f">Version<select class="mver"><option value="A"${is.ver !== 'B' ? ' selected' : ''}>A</option><option value="B"${is.ver === 'B' ? ' selected' : ''}>B</option></select></label>` : ''}<label class="f">Student ID<input type="text" class="mid" inputmode="numeric" maxlength="6" value="${esc(is.id)}" style="width:130px"></label></div>
@@ -467,6 +532,8 @@ $('#rv-list').addEventListener('click', e => {
     if (is.kind === 'manual') { const ma = getA(is.aid) || S.assessments[0], i = +t.closest('.mi').dataset.i, it = SS.versionView(ma, is.ver === 'B' ? 'B' : 'A').items[i], cur = is.ans[i] || []; is.ans[i] = it.t === 'S' ? (cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k].sort((x, y) => x - y)) : (cur[0] === k ? [] : [k]); is.id = iw.querySelector('.mid').value; }
     persistQ(); renderReview(); return; }
   if (act === 'blank' || act === 'ok') { confirmIssue(sh, j, act); return; }
+  if (act === 'dupkeep') { discard(sh); toast('Kept the first score'); return; }
+  if (act === 'dupnew') { sh.allowReplace = true; resolve(sh, j); return; }
   if (act === 'id') { const v = iw.querySelector('.idin').value.trim(); if (!/^\d{6}$/.test(v)) { toast('Enter all 6 digits of the student ID'); return; } sh.id = v;
     if (is.kind === 'id' && !onRoster(v)) { is.kind = 'roster'; is.val = v; is.msg = `ID ${v} isn't on any class roster. Confirm again to keep it.`; renderReview(); return; } resolve(sh, j); return; }
   if (act === 'assign') { const na = getA(iw.querySelector('.asel').value); const loc = sh._loc; sh._loc = null; grade(sh, loc, na, is.ver); finish(sh); return; }
@@ -484,7 +551,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); confirmIssue(c.sh, c.j, 'blank'); return; }
   const lab = SS.labels(viewOf(c.sh).items[c.is.i]), k = lab.indexOf(e.key.toUpperCase()); if (k >= 0) { e.preventDefault(); pickChoice(c.sh, c.is, k); persistQ(); renderReview(); } });
 function resolve(sh, j) { sh.issues.splice(j, 1); finish(sh); }
-function finish(sh) { if (!sh.issues.length) { commit(sh); toast(`ID ${sh.id} scored ${sh.score.s} / ${sh.score.p}${sh.score.pending ? ' (short answers still to score)' : ''}`); } else persistQ(); renderReview(); renderLog(); renderBadge(); const ce = $('.issue.cur'); if (ce) ce.scrollIntoView({ block: 'center' }); }
+function finish(sh) { if (!sh.issues.length) { const st = commit(sh); if (!st) toast(`ID ${sh.id} scored ${sh.score.s} / ${sh.score.p}${sh.score.pending ? ' (short answers still to score)' : ''}`); } else persistQ(); renderReview(); renderLog(); renderBadge(); const ce = $('.issue.cur'); if (ce) ce.scrollIntoView({ block: 'center' }); }
 
 /* ============ home ============ */
 const ICON = { make: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>', print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>', scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M4 12h16"/>', results: '<path d="M5 20V10M12 20V4M19 20v-7"/>' };
@@ -549,20 +616,22 @@ function renderResults() {
   const f = v => Math.round(v) + '%'; const med = pc.length ? [...pc].sort((x, y) => x - y)[Math.floor(pc.length / 2)] : 0;
   // item analysis
   const withResp = rows.filter(([, r]) => r.resp);
-  const items = a.items.map((it, i) => { let sum = 0, n = 0; const cnt = {}; withResp.forEach(([, r]) => { if (it.t === 'P' && r.resp[i] == null) return; const resp = r.resp[i] || []; const c = SS.credit(it, resp); if (c === null) return; sum += c; n++; const k = resp.join(','); cnt[k] = (cnt[k] || 0) + 1; });
-    const lab = SS.labels(it); const wrong = Object.entries(cnt).filter(([k]) => k !== (it.key || []).join(',') && it.t !== 'P').sort((x, y) => y[1] - x[1])[0];
-    return { i, pct: n ? 100 * sum / n : null, wrong: wrong && wrong[0] !== '' ? wrong[0].split(',').map(k => lab[+k]).join('') + ` (${wrong[1]})` : wrong ? `blank (${wrong[1]})` : '' }; });
+  const items = itemStats(a, withResp);
   const secs = (a.sections || []).map(s => { let ss = 0, pp = 0; rows.forEach(([, r]) => { const b = r.sec && r.sec[s.id]; if (b) { ss += b.s; pp += b.p; } }); return { name: s.name, pct: pp ? 100 * ss / pp : null }; }).filter(s => s.pct !== null);
   el.innerHTML = head + `<div class="stats"><div><b>${rows.length}</b><span>Sheets scored</span></div><div><b>${f(mean)}</b><span>Average</span></div><div><b>${f(med)}</b><span>Median</span></div><div><b>${pc.length ? f(Math.max(...pc)) : '–'}</b><span>Highest</span></div><div><b>${pc.length ? f(Math.min(...pc)) : '–'}</b><span>Lowest</span></div>${ro ? `<div><b>${missing.length}</b><span>Missing from ${esc(ro.name)}</span></div>` : ''}</div>
+  <div class="panel export"><h3 style="margin:0">Email or save CSV files</h3><p class="note" style="margin-top:0">${ro ? `Only ${esc(ro.name)} is included.` : 'All IDs are included. Pick a class above to send one period.'}</p>
+      <div class="csvpick">${Object.entries(CSVS).map(([k, c]) => `<label class="chk" title="${esc(c.note)}"><input type="checkbox" data-csv="${k}"${(settings().csvPick || ['aeries', 'scores', 'items', 'answers']).includes(k) ? ' checked' : ''}> ${esc(c.name)}</label>`).join('')}</div>
+      <label class="f" style="margin-top:8px">Send to (optional)<input type="email" id="r-mailto" placeholder="you@sbcusd.k12.ca.us" value="${esc(settings().mailTo || '')}" autocomplete="email"></label>
+      <div class="row" style="margin-top:8px"><button class="btn primary" data-x="email">Email CSV files</button><button class="btn" data-x="savecsv">Save CSV files</button><button class="btn" data-x="copy">Copy for Google Sheets</button></div><p class="note" style="margin-bottom:0">${esc(CSVS.aeries.note)}</p></div>
   <div class="split even">
    <div>
     <div class="panel"><h3>Score distribution</h3><div class="hist">${bins.map(n => `<div class="${n === mx && n ? 'hi' : ''}" style="height:${100 * n / mx}%">${n ? `<span>${n}</span>` : ''}</div>`).join('')}</div><div class="hl">${bins.map((_, i) => `<span>${i * 10}${i === 9 ? '+' : ''}</span>`).join('')}</div>
       ${secs.length ? `<h3 style="margin-top:20px">By section</h3><table><tbody>${secs.map(s => `<tr><td>${esc(s.name)}</td><td style="width:50%"><div class="bar"><i class="${s.pct < 60 ? 'lo' : ''}" style="width:${s.pct}%"></i></div></td><td class="num">${f(s.pct)}</td></tr>`).join('')}</tbody></table>` : ''}
-      <h3 style="margin-top:20px">Export</h3><div class="row"><button class="btn primary" data-x="csv">Save CSV</button><button class="btn" data-x="gb">Gradebook import file</button><button class="btn" data-x="copy">Copy for Google Sheets</button></div>
+
       <h3 style="margin-top:20px">Student result slips</h3><p class="note" style="margin-top:0">Three slips per page, ID only, numbered the way each student's version was printed.${ro ? ` Only ${esc(ro.name)} is included.` : ''}</p>
       <div class="row"><label class="chk"><input type="checkbox" id="r-slipans"${settings().slipAnswers ? ' checked' : ''}> Show the correct answer for missed questions</label></div>
       <div class="row" style="margin-top:8px"><button class="btn" data-x="slipspdf">Save slips PDF</button><button class="btn" data-x="slipsprint">Print slips</button></div>
-      <p class="note">Gradebook file: two columns, Student ID and Score. Copy for Google Sheets puts the table on the clipboard; click cell A1 in a sheet and paste.</p></div>
+</div>
     <div class="panel"><h3>Question analysis</h3><p class="note" style="margin-top:0">Share of credit earned per question. Questions under 60% are marked.</p><div class="scroll" style="max-height:420px;overflow:auto"><table><thead><tr><th>#</th><th>Type</th><th>Correct</th><th></th><th>Most common wrong answer</th></tr></thead><tbody>${items.map(x => `<tr><td><b>${x.i + 1}</b></td><td>${SS.TYPES[a.items[x.i].t].short}</td><td class="num">${x.pct === null ? '–' : f(x.pct)}</td><td style="width:30%">${x.pct === null ? '' : `<div class="bar"><i class="${x.pct < 60 ? 'lo' : ''}" style="width:${x.pct}%"></i></div>`}</td><td>${esc(x.wrong)}</td></tr>`).join('')}</tbody></table></div></div>
    </div>
    <div class="panel"><div class="scroll"><table><thead><tr><th>Student ID</th><th class="num">Score</th><th class="num">Percent</th><th>Scans</th><th></th></tr></thead><tbody>${rows.map(([id, r]) => `<tr><td><b>${esc(id)}</b>${r.ver ? ` <span class="pill">${esc(r.ver)}</span>` : ''}${r.kh && r.kh !== keyHash(a) ? ' <span class="pill" title="Scored with an earlier key">old key</span>' : ''}${r.resp && SS.score(a, r.resp).pending ? ' <span class="pill" title="Short answers not scored yet">short answers pending</span>' : ''}</td><td class="num">${r.s} / ${r.p}</td><td class="num">${r.p ? Math.round(100 * r.s / r.p) : 0}%</td><td>${(r.history || []).length ? `<details><summary>${(r.history || []).length + 1}</summary>${r.history.map(h => `<div class="note" style="margin:2px 0">${h.s} / ${h.p} · ${new Date(h.t).toLocaleString()}${h.src ? ' · ' + esc(h.src) : ''}</div>`).join('')}</details>` : '1'}</td><td class="num"><button class="btn small" data-del="${esc(id)}">Remove</button></td></tr>`).join('')}
@@ -570,8 +639,28 @@ function renderResults() {
      <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn small" data-x="clear">Clear all scores</button></div><div id="r-conf"></div></div>
   </div>`;
 }
+function itemStats(a, withResp) { return a.items.map((it, i) => { let sum = 0, n = 0; const cnt = {}; withResp.forEach(([, r]) => { if (it.t === 'P' && r.resp[i] == null) return; const resp = r.resp[i] || []; const c = SS.credit(it, resp); if (c === null) return; sum += c; n++; const k = resp.join(','); cnt[k] = (cnt[k] || 0) + 1; });
+    const lab = SS.labels(it); const wrong = Object.entries(cnt).filter(([k]) => k !== (it.key || []).join(',') && it.t !== 'P').sort((x, y) => y[1] - x[1])[0];
+    return { i, n, pct: n ? 100 * sum / n : null, wrongAns: wrong ? (wrong[0] === '' ? 'blank' : wrong[0].split(',').map(k => lab[+k]).join('')) : '', wrongN: wrong ? wrong[1] : 0, wrong: wrong && wrong[0] !== '' ? wrong[0].split(',').map(k => lab[+k]).join('') + ` (${wrong[1]})` : wrong ? `blank (${wrong[1]})` : '' }; }); }
+/* CSV files for email / gradebook. All follow the Class filter on the Results tab. */
+const cell = v => { v = v == null ? '' : String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+const csv = rows => '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+function exportRows(a) { const ro = (S.rosters || []).find(r => r.id === RROSTER); return { ro, rows: Object.entries(resultsOf(a)).filter(([id]) => !ro || ro.ids.includes(id)).sort((p, q) => p[0].localeCompare(q[0])) }; }
+const ansText = (it, r) => r == null ? '' : it.t === 'P' ? String(r[0] ?? '') : r.length ? r.map(k => SS.labels(it)[k]).join('') : '';
+const CSVS = {
+  aeries: { name: 'Aeries import', note: 'Two columns, Stu Id and Score. In Aeries: Gradebook > Scores by Assignment > Import Scores from File, map the columns, check "Include Header".',
+    make: (a, rows) => csv([['Stu Id', 'Score'], ...rows.map(([id, r]) => [id, r.s])]) },
+  scores: { name: 'Scores', note: 'ID, score, points, percent, version and section scores.',
+    make: (a, rows) => csv([csvHead(a, '\u0001').split('\u0001'), ...rows.map(([id, r]) => [id, r.s, r.p, r.p ? Math.round(1000 * r.s / r.p) / 10 : 0, ...(a.vB ? [r.ver || ''] : []), ...(a.items.some(it => it.t === 'P') ? [r.resp && SS.score(a, r.resp).pending ? 'yes' : 'no'] : []), ...(a.sections || []).map(sc => r.sec && r.sec[sc.id] ? r.sec[sc.id].s : '')])]) },
+  items: { name: 'Question analysis', note: 'Percent of credit earned on each question and the most common wrong answer.',
+    make: (a, rows) => { const st = itemStats(a, rows.filter(([, r]) => r.resp)); return csv([['Question', 'Type', 'Section', 'Points', 'Correct answer', 'Students', 'Percent correct', 'Most common wrong answer', 'Students with that answer'],
+      ...st.map(x => { const it = a.items[x.i], sec = (a.sections || []).find(z => z.id === it.sec); return [x.i + 1, SS.TYPES[it.t].short, sec ? sec.name : '', SS.itemPoints(it) * SS.weight(it), SS.keyLabel(it), x.n, x.pct == null ? '' : Math.round(x.pct * 10) / 10, x.wrongAns, x.wrongN || '']; })]); } },
+  answers: { name: 'Answers by question', note: 'Each student\'s bubbled answer for every question (numbered as on version A). Short answers show points given.',
+    make: (a, rows) => csv([['Student ID', ...(a.vB ? ['Version'] : []), 'Score', 'Points', ...a.items.map((_, i) => 'Q' + (i + 1))], ['Answer key', ...(a.vB ? [''] : []), '', '', ...a.items.map(it => it.t === 'P' ? 'max ' + (it.n - 1) : SS.keyLabel(it))],
+      ...rows.map(([id, r]) => [id, ...(a.vB ? [r.ver || ''] : []), r.s, r.p, ...a.items.map((it, i) => r.resp ? ansText(it, r.resp[i]) : '')])]) } };
+function exportFiles(a, keys) { const { ro, rows } = exportRows(a), tag = ro ? ' - ' + ro.name.replace(/[^\w\- ]+/g, '').trim() : ''; return keys.map(k => ({ name: `${fname(a)}${tag} - ${CSVS[k].name}.csv`, text: CSVS[k].make(a, rows) })); }
 const RV = $('#v-results');
-RV.addEventListener('change', e => { if (e.target.id === 'r-slipans') { settings().slipAnswers = e.target.checked; save(); } if (e.target.id === 'r-pick') { S.cur = e.target.value; save(); renderResults(); } if (e.target.id === 'r-roster') { RROSTER = e.target.value; renderResults(); } });
+RV.addEventListener('change', e => { if (e.target.dataset.csv) { settings().csvPick = [...RV.querySelectorAll('[data-csv]')].filter(x => x.checked).map(x => x.dataset.csv); save(); } if (e.target.id === 'r-mailto') { settings().mailTo = e.target.value.trim(); save(); } if (e.target.id === 'r-slipans') { settings().slipAnswers = e.target.checked; save(); } if (e.target.id === 'r-pick') { S.cur = e.target.value; save(); renderResults(); } if (e.target.id === 'r-roster') { RROSTER = e.target.value; renderResults(); } });
 function tableRows(a, sep) { const R = resultsOf(a); return Object.entries(R).sort((x, y) => x[0].localeCompare(y[0])).map(([id, r]) => [id, r.s, r.p, r.p ? Math.round(1000 * r.s / r.p) / 10 : 0, ...(a.vB ? [r.ver || ''] : []), ...(a.items.some(it => it.t === 'P') ? [r.resp && SS.score(a, r.resp).pending ? 'yes' : 'no'] : []), ...(a.sections || []).map(s => r.sec && r.sec[s.id] ? r.sec[s.id].s : '')].join(sep)); }
 const csvHead = (a, sep) => ['Student ID', 'Score', 'Points Possible', 'Percent', ...(a.vB ? ['Version'] : []), ...(a.items.some(it => it.t === 'P') ? ['Short answers pending'] : []), ...(a.sections || []).map(s => s.name.replace(/[,\t]/g, ' '))].join(sep);
 RV.addEventListener('click', async e => { const a = getA(S.cur), t = e.target.closest('button'); if (!t) return;
@@ -581,8 +670,15 @@ RV.addEventListener('click', async e => { const a = getA(S.cur), t = e.target.cl
   if (x === 'slipspdf' || x === 'slipsprint') { const ro = (S.rosters || []).find(r => r.id === RROSTER); const rows = Object.entries(resultsOf(a)).filter(([id]) => !ro || ro.ids.includes(id)).sort((p, q) => p[0].localeCompare(q[0]));
     if (!rows.length) { toast('No scores to make slips from'); return; } const html = SS.slipsDoc(a, rows, { answers: !!settings().slipAnswers });
     if (x === 'slipspdf') { const f = await api.savePDF(html, `${fname(a)} result slips.pdf`); if (f) toast(WEB ? PDFHINT : `Saved ${rows.length} slips`); } else await api.print(html); return; }
-  if (x === 'csv') { const f = await api.saveFile(`${fname(a)} scores.csv`, [csvHead(a, ','), ...tableRows(a, ',')].join('\r\n')); if (f) toast('CSV saved'); }
-  if (x === 'gb') { const f = await api.saveFile(`${fname(a)} gradebook import.csv`, ['Student ID,Score', ...Object.entries(resultsOf(a)).sort((p, q) => p[0].localeCompare(q[0])).map(([id, r]) => id + ',' + r.s)].join('\r\n')); if (f) toast('Gradebook file saved'); }
+  if (x === 'email' || x === 'savecsv') { const keys = [...RV.querySelectorAll('[data-csv]')].filter(c => c.checked).map(c => c.dataset.csv); if (!keys.length) { toast('Tick at least one file'); return; }
+    const { ro, rows } = exportRows(a); if (!rows.length) { toast('No scores to export' + (ro ? ' for ' + ro.name : '')); return; }
+    const files = exportFiles(a, keys), to = ($('#r-mailto') || {}).value || '';
+    if (x === 'savecsv') { const r = await api.saveFiles(files); if (r) toast(r.folder ? `Saved ${files.length} file${files.length > 1 ? 's' : ''} to ${r.folder}` : `Saved ${files.length} file${files.length > 1 ? 's' : ''}`); return; }
+    const avg = rows.length ? Math.round(rows.reduce((t, [, r]) => t + (r.p ? 100 * r.s / r.p : 0), 0) / rows.length) : 0;
+    const subject = `${a.name}${ro ? ' - ' + ro.name : ''} results`, body = `${a.name}${ro ? ' (' + ro.name + ')' : ''}: ${rows.length} sheets scored, average ${avg}%.\nAttached: ${files.map(f => f.name).join(', ')}.\nSent from Sheet Scanner. Student IDs only, no names.`;
+    try { const r = await api.shareFiles(files, { to, subject, body }); if (!r) return;
+      if (r.mode === 'folder') toast('Your email opened. Attach the CSV files from the folder that just opened.', 9000); else if (r.mode === 'download') toast('Files downloaded. Your email opened; attach them from Downloads.', 9000); else toast('Choose your email app to send the files'); }
+    catch (err) { api.log('error', 'share ' + err); toast('Could not open the share menu; use Save CSV files instead'); } return; }
   if (x === 'copy') { const txt = [csvHead(a, '\t'), ...tableRows(a, '\t')].join('\n'); try { await navigator.clipboard.writeText(txt); toast('Copied. Paste into cell A1 of a Google Sheet'); } catch (err) { toast('Copy failed; use Save CSV instead'); } }
   if (x === 'clear') $('#r-conf').innerHTML = `<div class="lock">Clear all ${scanned(a)} scores for this assessment? A backup is made first. <button class="btn small primary" data-x="clearyes">Clear</button> <button class="btn small" data-x="no">Cancel</button></div>`;
   if (x === 'clearyes') { await api.backup('before-clear'); Object.keys(resultsOf(a)).forEach(id => S.deleted.r[a.id + '/' + id] = now()); delete S.results[a.id]; save(); renderResults(); }
@@ -605,7 +701,9 @@ async function renderSettings() {
    <div class="panel"><h3>Reading</h3>
      <label class="f">Mark sensitivity: <span id="s-sensv">${sensLabel(st.sens)}</span><input type="range" id="s-sens" min="-3" max="3" step="1" value="${st.sens}"></label>
      <p class="note">Raise it if light pencil marks are being sent to Review; lower it if erasures are counted as answers.</p>
-     <label class="chk" style="margin-top:8px"><input type="checkbox" id="s-blank"${st.flagBlank ? ' checked' : ''}> Send blank answers to Review (otherwise they're scored as wrong)</label></div>
+     <label class="chk" style="margin-top:8px"><input type="checkbox" id="s-blank"${st.flagBlank ? ' checked' : ''}> Send blank answers to Review (otherwise they're scored as wrong)</label>
+     <label class="f" style="margin-top:10px">Repeat sheets (a student ID scanned again for the same assessment)<select id="s-dup"><option value="reject"${(st.dupPolicy || 'reject') === 'reject' ? ' selected' : ''}>Keep the first score; don't count the repeat</option><option value="ask"${st.dupPolicy === 'ask' ? ' selected' : ''}>Ask me in Review</option><option value="replace"${st.dupPolicy === 'replace' ? ' selected' : ''}>Replace with the newest sheet</option></select></label>
+     <label class="chk" style="margin-top:10px"><input type="checkbox" id="s-sound"${st.sound !== false ? ' checked' : ''}> Play a shutter sound and a tone after each sheet (phones also vibrate)</label></div>
    <div class="panel"><div class="row between"><h3 style="margin:0">Class rosters</h3><button class="btn small" id="s-ronew">New roster</button></div>
      <p class="note">Student IDs only. Scanned IDs that aren't on any roster go to Review, and Results can list who hasn't turned in a sheet.</p>
      ${(S.rosters || []).map(r => `<div class="issue" data-ro="${r.id}"><div class="row"><input type="text" class="roname" value="${esc(r.name)}" maxlength="40" style="flex:1"><span class="pill">${r.ids.length} IDs</span><button class="btn small" data-roimp="1">Import CSV</button><button class="btn small" data-rodel="1">Delete</button></div><textarea class="roids" placeholder="Paste 6-digit student IDs, one per line or separated by commas">${esc(r.ids.join('\n'))}</textarea></div>`).join('') || '<p class="note">No rosters yet.</p>'}</div>
@@ -626,7 +724,7 @@ async function loadBackups() { const box = $('#s-bklist'); if (!box) return; BK 
 const SV = $('#v-settings');
 SV.addEventListener('input', e => { const t = e.target; if (t.id === 's-sens') { settings().sens = +t.value; $('#s-sensv').textContent = sensLabel(t.value); save(); }
   const ro = t.closest('[data-ro]'); if (ro) { const r = S.rosters.find(x => x.id === ro.dataset.ro); if (t.classList.contains('roname')) r.name = t.value; if (t.classList.contains('roids')) { r.ids = [...new Set((t.value.match(/\b\d{6}\b/g) || []))]; ro.querySelector('.pill').textContent = r.ids.length + ' IDs'; } r.updated = now(); save(); } });
-SV.addEventListener('change', e => { if (e.target.id === 's-blank') { settings().flagBlank = e.target.checked; save(); } });
+SV.addEventListener('change', e => { if (e.target.id === 's-blank') { settings().flagBlank = e.target.checked; save(); } if (e.target.id === 's-dup') { settings().dupPolicy = e.target.value; save(); } if (e.target.id === 's-sound') { settings().sound = e.target.checked; save(); if (e.target.checked) { shutter(); beep('ok'); } } });
 SV.addEventListener('click', async e => { const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.cam) { const d = CAM.devices.find(x => x.deviceId === t.dataset.cam); settings().cam = { id: d.deviceId, label: d.label }; save(); fillPick(); if (CAM.stream) { stopCam(); await startCam(); } else await probe(); renderSettings(); return; }
   if (t.dataset.restore) { $('#s-bkconf').innerHTML = `<div class="lock">Restore the backup from ${esc(t.dataset.restore.slice(7, 17))}? Your current data is backed up first. <button class="btn small primary" data-restoreyes="${esc(t.dataset.restore)}">Restore</button> <button class="btn small" id="s-bkno">Cancel</button></div>`; return; }
@@ -674,6 +772,6 @@ api.onMenu(async m => { if (m === 'backup') { await saving; await api.backup('ma
   try { const q = await api.loadQueue(); q.filter(sh => sh && Array.isArray(sh.issues) && sh.issues.length).forEach(sh => { Q.push(sh); LOG.push(sh); }); tally.rv = Q.length; if (Q.length && !res.recovered) toast(`${Q.length} sheet${Q.length > 1 ? 's' : ''} from last time still need review`); } catch (e) { api.log('warn', 'queue load ' + e); }
   $('#cam-flip').checked = !!settings().mirror; $('#cam-auto').checked = settings().autoscan !== false;
   show('home'); renderLog(); renderBadge(); probe(); if (!settings().tourDone && !window.__NO_TOUR) setTimeout(startTour, 700);
-  window.__T = { get S() { return S; }, Q, LOG, processImage, SS, keyHash, show, regrade, endTour };
+  window.__T = { exportFiles, CSVS, settings,  get S() { return S; }, Q, LOG, processImage, SS, keyHash, show, regrade, endTour };
 })();
 })();

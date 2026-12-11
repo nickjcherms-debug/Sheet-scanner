@@ -8,3 +8,5 @@ Bubble-sheet assessment scanner and grader for teachers. Student IDs only, no na
 
 Teachers install from the Pages site's `install.html`.
 
+Signing secrets (repository settings → Secrets → Actions): `ANDROID_KEYSTORE_B64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`.
+Keep a copy of the keystore: Android only accepts updates signed with the same key.

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; media-src 'self' blob: mediastream:; font-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self' blob:; media-src 'self' blob: mediastream:; font-src 'self'; connect-src 'self' data: blob:">
 <title>Sheet Scanner</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -32,6 +32,7 @@
       <div class="cam" id="cam">
         <video id="video" playsinline muted hidden></video>
         <canvas id="overlay"></canvas>
+        <div class="camsay" id="camsay" hidden aria-live="polite"></div>
         <div class="idle" id="cam-idle"><b>Camera is off</b>Start the camera, then slide each answer sheet under the document camera with all four corner squares in view. Sheets are read automatically.</div>
       </div>
       <div class="status" id="status">Camera off</div>
@@ -71,7 +72,9 @@
 <script src="lib/qrcode.js"></script>
 <script src="lib/pdf.min.js"></script>
 <script src="sheet.js"></script>
+<script src="digits.js"></script>
 <script src="reader.js"></script>
+<script src="pagefind.js"></script>
 <script src="app.js"></script>
 <script src="guide.js"></script>
 </body>

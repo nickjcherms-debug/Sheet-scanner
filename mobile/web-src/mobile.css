@@ -3,7 +3,7 @@ html{-webkit-text-size-adjust:100%}
 body{padding-bottom:env(safe-area-inset-bottom,0px)}
 header{padding-top:max(10px,env(safe-area-inset-top,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 button,.btn,.ch,select,input{touch-action:manipulation}
-@media (pointer:coarse){.btn{min-height:44px}.btn.small{min-height:38px}.ch{width:36px;height:36px}.ch.big{width:50px;height:50px}.q select,.q input[type=number]{min-height:40px}}
+@media (pointer:coarse){.btn{min-height:44px}.btn.small{min-height:40px;padding-inline:12px}.ch{width:42px;height:42px}.ch.big{width:52px;height:52px}select,input[type=text],input[type=email],input[type=number],input[type=search],input[type=date]{min-height:44px;font-size:16px}textarea{font-size:16px}label.chk{min-height:36px}label.chk input{width:22px;height:22px}input[type=range]{min-height:40px}}
 /* tablets in portrait and phones: tab bar moves to the bottom */
 @media (max-width:820px){
   header{gap:8px 12px;padding-bottom:10px}

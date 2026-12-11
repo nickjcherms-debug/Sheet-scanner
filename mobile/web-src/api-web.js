@@ -3,7 +3,7 @@
    and uses the system share sheet / print dialog for files. Same window.api surface as the desktop preload. */
 (function () {
 'use strict';
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const CAP = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
 // native plugin proxy (works without a bundler: capacitor.js provides registerPlugin)
 const plug = name => (window.Capacitor.Plugins && window.Capacitor.Plugins[name]) || window.Capacitor.registerPlugin(name);
@@ -49,6 +49,19 @@ async function saveText(name, text, mime) {
   }
   const blob = new Blob([text], { type: mime || 'text/plain' }), u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return name;
 }
+// Several CSV files: the share sheet (pick Gmail / Outlook) on phones and tablets; otherwise download them and open a new email.
+function mailto(m, extra) { const a = document.createElement('a'); a.href = `mailto:${encodeURIComponent(m.to || '').replace(/%40/g, '@')}?subject=${encodeURIComponent(m.subject || '')}&body=${encodeURIComponent((m.body || '') + (extra || ''))}`; document.body.appendChild(a); a.click(); a.remove(); }
+async function shareFiles(files, m) {
+  if (CAP) { const Filesystem = plug('Filesystem'), Share = plug('Share'); const uris = [];
+    for (const f of files) uris.push((await Filesystem.writeFile({ path: f.name, data: b64(f.text), directory: 'CACHE' })).uri);
+    try { await Share.share({ title: m.subject, text: m.body, files: uris, dialogTitle: 'Send the CSV files' }); } catch (e) { if (/cancel/i.test(String(e && e.message))) return null; throw e; } return { mode: 'share' }; }
+  const fl = files.map(f => new File([f.text], f.name, { type: 'text/csv' }));
+  if (navigator.canShare && navigator.share) { let can = false; try { can = navigator.canShare({ files: fl }); } catch (e) {}
+    if (can) { try { await navigator.share({ files: fl, title: m.subject, text: m.body }); return { mode: 'share' }; } catch (e) { if (e && e.name === 'AbortError') return null; } } }
+  for (const f of files) { await saveText(f.name, f.text, 'text/csv'); await new Promise(r => setTimeout(r, 350)); }
+  mailto(m, '\n\nAttach the downloaded CSV files to this email.'); return { mode: 'download' };
+}
+async function saveFiles(files) { if (CAP) return shareFiles(files, { subject: files.length + ' CSV files', body: '' }); for (const f of files) { await saveText(f.name, f.text, 'text/csv'); await new Promise(r => setTimeout(r, 350)); } return {}; }
 function pickFile(accept) { return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; if (accept) i.accept = accept; i.style.display = 'none'; document.body.appendChild(i);
   i.onchange = async () => { const f = i.files && i.files[0]; i.remove(); if (!f) return res(null); res({ name: f.name, text: await f.text() }); }; i.click(); setTimeout(() => { if (document.body.contains(i) && !i.files.length) { /* stays until chosen */ } }, 60000); }); }
 // ---- printing: Android print framework in the app (includes Save as PDF), the browser print dialog elsewhere ----
@@ -84,6 +97,7 @@ window.api = {
   info: async () => ({ dataDir: PLATFORM === 'android' ? 'Saved inside the Sheet Scanner app on this device' : 'Saved in this browser on this device', version: VERSION, platform: PLATFORM, device: navigator.userAgent }),
   openData: async () => null, openLogs: async () => null, openCameraPrivacy: async () => null,
   log,
+  saveFiles, shareFiles,
   saveFile: (name, text) => saveText(name, text, name.endsWith('.csv') ? 'text/csv' : 'text/plain'),
   openFile: filters => pickFile(filters && filters[0] ? filters[0].extensions.map(e => '.' + e).join(',') : ''),
   savePDF: (html, name) => printHTML(html, name).then(ok => ok ? name : null),

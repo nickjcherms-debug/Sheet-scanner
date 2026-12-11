@@ -34,13 +34,13 @@ const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split
     await p.screenshot({ path: path.join(OUT, label.split(' ')[0] + '-home.png') });
     // camera scan
     await p.click('nav [data-v=scan]'); await p.click('#cam-toggle'); await p.waitForTimeout(6500);
-    const log = await p.evaluate(() => __T.LOG.map(s => ({ id: s.id, done: !!s.done, s: s.score && s.score.s })));
+    const log = await p.evaluate(() => __T.LOG.map(s => ({ id: s.id, done: !!s.done, s: s.score && s.score.s, iss: (s.issues || []).map(i => i.kind + ' ' + (i.msg || '').slice(0, 90)) })));
     ok(log.length === 1 && log[0].id === '424242' && log[0].done && log[0].s === exp.s, `camera scan scored ID 424242: ${JSON.stringify(log)} (expected ${exp.s})`);
     await p.screenshot({ path: path.join(OUT, label.split(' ')[0] + '-scan.png') });
     await p.click('#cam-toggle');
     // results + export
     await p.click('nav [data-v=results]'); ok(await p.isVisible('text=Question analysis'), 'results show');
-    const dl = p.waitForEvent('download'); await p.click('[data-x=csv]'); const d = await dl; const csv = fs.readFileSync(await d.path(), 'utf8'); ok(/424242/.test(csv), 'CSV export downloads with the score');
+    for (const c of await p.$$('[data-csv]')) if (await c.getAttribute('data-csv') !== 'aeries') await c.uncheck(); const dl = p.waitForEvent('download'); await p.click('[data-x=savecsv]'); const d = await dl; const csv = fs.readFileSync(await d.path(), 'utf8'); ok(/^\ufeff?Stu Id,Score/.test(csv) && /424242,/.test(csv), 'Aeries CSV downloads with the score');
     // persistence + backup file round trip
     await p.reload(); await p.waitForFunction(() => window.__T && window.__T.S); await p.waitForTimeout(500);
     ok(await p.evaluate(() => Object.values(__T.S.results).some(R => R['424242'])), 'score still there after closing and reopening');

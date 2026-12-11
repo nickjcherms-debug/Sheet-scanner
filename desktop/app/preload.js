@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('api', {
   openCameraPrivacy: () => inv('open:camera-privacy'),
   log: (level, msg) => inv('log', level, msg),
   saveFile: (name, text, filters) => inv('file:save', name, text, filters),
+  saveFiles: files => inv('files:save', files),
+  shareFiles: (files, mail) => inv('files:share', files, mail),
   openFile: filters => inv('file:open', filters),
   savePDF: (html, name) => inv('pdf:save', html, name),
   pdfBuffer: html => inv('pdf:buffer', html),

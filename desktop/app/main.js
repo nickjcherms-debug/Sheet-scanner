@@ -107,6 +107,21 @@ handle('file:save', async (name, text, filters) => {
   const r = await dialog.showSaveDialog(win, { defaultPath: name, filters: filters || [{ name: 'CSV', extensions: ['csv'] }] });
   if (r.canceled) return null; fs.writeFileSync(r.filePath, text, 'utf8'); return r.filePath;
 });
+// CSV exports: several files at once. Email can't attach files from a mailto: link on Windows, so the files go in a dated
+// folder under Documents that opens next to the new email.
+function exportDir() { const d = new Date(), z = n => String(n).padStart(2, '0'), dir = path.join(app.getPath('documents'), 'Sheet Scanner exports', `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}${z(d.getMinutes())}`); fs.mkdirSync(dir, { recursive: true }); return dir; }
+const safeName = n => String(n).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 120) || 'export.csv';
+handle('files:save', async (files) => {
+  const base = path.join(app.getPath('documents'), 'Sheet Scanner exports'); fs.mkdirSync(base, { recursive: true });
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a folder for the CSV files', defaultPath: base, properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null; for (const f of files) fs.writeFileSync(path.join(r.filePaths[0], safeName(f.name)), f.text, 'utf8'); return { folder: r.filePaths[0] };
+});
+handle('files:share', async (files, mail) => {
+  const dir = exportDir(); const paths = files.map(f => { const p = path.join(dir, safeName(f.name)); fs.writeFileSync(p, f.text, 'utf8'); return p; });
+  const q = `subject=${encodeURIComponent(mail.subject || '')}&body=${encodeURIComponent((mail.body || '') + '\n\nFiles to attach are in: ' + dir)}`;
+  try { await shell.openExternal(`mailto:${encodeURIComponent(mail.to || '').replace(/%40/g, '@')}?${q}`); } catch (e) { log('warn', 'mailto ' + e.message); }
+  shell.showItemInFolder(paths[0]); return { mode: 'folder', folder: dir };
+});
 handle('file:open', async (filters) => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: filters || [{ name: 'Text', extensions: ['csv', 'txt', 'json'] }] });
   if (r.canceled) return null; return { name: path.basename(r.filePaths[0]), text: fs.readFileSync(r.filePaths[0], 'utf8') };
