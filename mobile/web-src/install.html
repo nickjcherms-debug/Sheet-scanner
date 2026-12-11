@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#9d2235">
+<title>Install Sheet Scanner</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+@font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk-latin-400-normal.woff2) format("woff2");font-weight:400}
+@font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk-latin-700-normal.woff2) format("woff2");font-weight:700}
+:root{--brick:#9d2235;--gold:#c5b358;--ink:#1d1819;--mute:#5f5759;--line:#e1dace;--bg:#f6f3ec}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",Segoe UI,Arial,sans-serif}
+header{background:var(--brick);color:#fff;padding:max(22px,env(safe-area-inset-top)) max(20px,5vw) 22px;box-shadow:inset 0 -5px 0 var(--gold)}
+header h1{margin:0;font-size:clamp(28px,5vw,40px);letter-spacing:-.02em;display:flex;gap:14px;align-items:center}header h1 img{width:52px;height:52px;border-radius:12px;background:#fff;padding:3px}
+header p{margin:6px 0 0;color:#f7dfe3;max-width:60ch}
+main{max-width:1060px;margin:0 auto;padding:24px max(16px,4vw) 48px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:0 4px 14px rgba(60,20,25,.06)}
+.card h2{margin:0 0 4px;font-size:22px}.card .for{color:var(--mute);margin:0 0 14px;font-size:14px}
+ol{padding-left:22px;margin:10px 0}li{margin:6px 0}
+.btn{display:inline-block;background:var(--brick);color:#fff;text-decoration:none;font-weight:700;border-radius:9px;padding:12px 18px;margin:4px 0}
+.btn.gold{background:var(--gold);color:#2a2205}
+.note{font-size:14px;color:var(--mute)}
+footer{max-width:1060px;margin:0 auto;padding:0 max(16px,4vw) 40px;color:var(--mute);font-size:14px}
+</style>
+</head>
+<body>
+<header><h1><img src="icons/icon-192.png" alt="">Install Sheet Scanner</h1><p>Bubble-sheet grading with your phone or tablet camera. Scores are saved by student ID only, on your own device.</p></header>
+<main>
+  <section class="card"><h2>Android phone or tablet</h2><p class="for">Pixel, Samsung and other Android devices (Android 7 or newer)</p>
+    <a class="btn" href="download/SheetScanner.apk" download>Download the Android app (.apk)</a>
+    <ol><li>Tap the button above and open the downloaded file.</li><li>If asked, allow your browser to <b>install unknown apps</b>, then tap <b>Install</b>.</li><li>If Google Play Protect asks, choose <b>Install anyway</b>. The app is shared directly by its author instead of through the Play Store.</li><li>Open <b>Sheet Scanner</b> and allow the camera when you first start scanning.</li></ol>
+    <p class="note">Updating: download and install the new version the same way. Your assessments and scores stay.</p></section>
+  <section class="card"><h2>iPhone or iPad</h2><p class="for">Installs from Safari as a Home Screen app</p>
+    <a class="btn gold" href="./">Open Sheet Scanner</a>
+    <ol><li>Open this page in <b>Safari</b>.</li><li>Tap <b>Open Sheet Scanner</b>, then the <b>Share</b> button.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Start it from the Home Screen icon. It works without internet after the first open.</li></ol>
+    <p class="note">On iPhone and iPad, save a backup file now and then (Settings → Backups → Save a backup file). Safari may clear data for apps that go unused for a long time.</p></section>
+  <section class="card"><h2>Chromebook or any computer</h2><p class="for">Chrome or Edge</p>
+    <a class="btn gold" href="./">Open Sheet Scanner</a>
+    <ol><li>Open Sheet Scanner in Chrome or Edge.</li><li>Click the <b>Install</b> icon at the right end of the address bar (or menu → <b>Install Sheet Scanner</b>).</li><li>It opens in its own window and works offline.</li></ol>
+    <p class="note">On Windows, the installed Sheet Scanner program is also available from your colleague who maintains it.</p></section>
+</main>
+<footer>Moving data between devices: in the app, Settings → Backups → <b>Save a backup file</b>, then on the other device <b>Restore from a file</b>.</footer>
+</body>
+</html>

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; media-src 'self' blob: mediastream:; font-src 'self'">
+<title>Sheet Scanner</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1 id="brand" title="Home"><img src="icon.png" alt="" width="30" height="30"><span>Sheet Scanner<small>Indian Springs High School</small></span></h1>
+  <nav role="tablist">
+    <button role="tab" data-v="home" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
+    <button role="tab" data-v="edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>Assessments</button>
+    <button role="tab" data-v="scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M4 12h16"/></svg>Scan</button>
+    <button role="tab" data-v="review"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Review<span class="badge" id="rv-badge"></span></button>
+    <button role="tab" data-v="results"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Results</button>
+    <button role="tab" data-v="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings<span class="badge warn" id="set-badge"></span></button>
+  </nav>
+  <div class="devchip" id="devchip" title="Camera status"><i></i><span>Checking camera…</span></div>
+  <button class="hbtn" id="help-btn" title="How to use Sheet Scanner">? How to use</button>
+</header>
+<div id="banners"></div>
+<main>
+<div id="tipbar"></div>
+<section id="v-home"></section>
+<section id="v-edit" hidden></section>
+<section id="v-guide" hidden></section>
+<section id="v-scan" hidden>
+  <div class="split scan">
+    <div>
+      <div class="cam" id="cam">
+        <video id="video" playsinline muted hidden></video>
+        <canvas id="overlay"></canvas>
+        <div class="idle" id="cam-idle"><b>Camera is off</b>Start the camera, then slide each answer sheet under the document camera with all four corner squares in view. Sheets are read automatically.</div>
+      </div>
+      <div class="status" id="status">Camera off</div>
+      <div class="sub" id="status2">Or upload scanned sheets below.</div>
+      <div class="row" style="margin:12px 0 16px">
+        <button class="btn primary" id="cam-toggle">Start camera</button>
+        <select id="cam-pick" aria-label="Camera"></select>
+        <button class="btn" id="cam-snap" disabled>Capture now</button>
+        <label class="chk"><input type="checkbox" id="cam-auto" checked> Auto-scan</label>
+        <label class="chk"><input type="checkbox" id="cam-flip"> Mirror image</label>
+      </div>
+      <label class="drop" id="drop">
+        <input type="file" id="files" accept="application/pdf,image/*" multiple hidden>
+        <b>Upload scanned sheets</b><br>Drop a PDF from the copier (one sheet per page) or images, or click to choose files.
+        <div class="prog" hidden id="prog"><i></i></div>
+      </label>
+    </div>
+    <div class="panel">
+      <div id="last" hidden><h3>Last sheet read</h3><img alt="The last sheet as the scanner saw it, with what it read marked" style="width:100%;border:1px solid var(--line);border-radius:6px;background:#fff"><p class="cap note" style="margin:6px 0 16px"></p></div>
+      <h3>This session</h3>
+      <div class="tally"><div><b id="t-ok">0</b><span>Scored</span></div><div><b id="t-rv">0</b><span>Need review</span></div><div><b id="t-x">0</b><span>Discarded</span></div></div>
+      <ul class="log" id="log"></ul>
+      <div class="empty" id="log-empty"><b>No sheets yet</b>Scored sheets appear here with the student ID and score.</div>
+    </div>
+  </div>
+</section>
+<section id="v-review" hidden>
+  <h2>Review</h2>
+  <p class="sub">Sheets the scanner couldn't read with confidence. Pick what you see in the picture, then confirm. A sheet is scored once all its issues are settled.</p>
+  <div id="rv-list"></div>
+</section>
+<section id="v-results" hidden></section>
+<section id="v-settings" hidden></section>
+</main>
+<div class="toast" id="toast" hidden role="status"></div>
+<script src="lib/jsQR.js"></script>
+<script src="lib/qrcode.js"></script>
+<script src="lib/pdf.min.js"></script>
+<script src="sheet.js"></script>
+<script src="reader.js"></script>
+<script src="app.js"></script>
+<script src="guide.js"></script>
+</body>
+</html>

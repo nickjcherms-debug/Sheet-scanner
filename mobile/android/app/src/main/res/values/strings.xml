@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sheet Scanner</string>
+    <string name="title_activity_main">Sheet Scanner</string>
+    <string name="package_name">org.ishs.sheetscanner</string>
+    <string name="custom_url_scheme">org.ishs.sheetscanner</string>
+</resources>

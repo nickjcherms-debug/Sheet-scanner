@@ -1,0 +1,40 @@
+/* Phone and tablet layout for Sheet Scanner (loaded after styles.css in the web/mobile build). */
+html{-webkit-text-size-adjust:100%}
+body{padding-bottom:env(safe-area-inset-bottom,0px)}
+header{padding-top:max(10px,env(safe-area-inset-top,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+button,.btn,.ch,select,input{touch-action:manipulation}
+@media (pointer:coarse){.btn{min-height:44px}.btn.small{min-height:38px}.ch{width:36px;height:36px}.ch.big{width:50px;height:50px}.q select,.q input[type=number]{min-height:40px}}
+/* tablets in portrait and phones: tab bar moves to the bottom */
+@media (max-width:820px){
+  header{gap:8px 12px;padding-bottom:10px}
+  header h1{font-size:18px}header h1 small{display:none}
+  .devchip{margin-left:auto;padding:4px 8px}
+  .hbtn{padding:5px 10px;font-size:13px}
+  header nav{position:fixed;left:0;right:0;bottom:0;z-index:15;background:var(--brick);box-shadow:inset 0 4px 0 var(--gold);padding:8px max(6px,env(safe-area-inset-left,0px)) max(8px,env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;flex:none}
+  header nav button{flex-direction:column;gap:2px;font-size:11px;padding:6px 2px;justify-content:center;position:relative}
+  header nav svg{width:22px;height:22px}
+  header nav .badge{position:absolute;top:2px;right:calc(50% - 22px);margin:0;min-width:18px;line-height:18px;font-size:11px}
+  main{padding:14px 12px calc(92px + env(safe-area-inset-bottom,0px))}
+  .toast{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+  h2{font-size:26px}
+  .hero{padding:20px 18px;border-radius:14px}.hero:after{display:none}
+  .steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.step{padding:14px}.step p{display:none}
+  .split,.split.even,.split.scan{grid-template-columns:minmax(0,1fr)!important}
+  .preview{position:static}.preview .sheet{max-height:none}
+  .cam{aspect-ratio:3/4}
+  .tally b{font-size:22px}
+  .row.between{align-items:flex-start}
+  .tip{font-size:13.5px}
+  .tour-card{left:16px!important;right:16px;width:auto!important}
+  .guide{grid-template-columns:minmax(0,1fr)}.toc{position:static;flex-direction:row;flex-wrap:wrap}
+  .gsec{padding:16px}
+}
+@media (max-width:420px){header nav button{font-size:10px}.steps{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:560px){
+  header{flex-wrap:nowrap}
+  .devchip span{display:none}.devchip{padding:8px}
+  .hbtn{font-size:0;padding:6px 11px}.hbtn::before{content:"?";font-size:17px}
+  .hero h2{font-size:28px}.hero p{font-size:15px;margin-bottom:12px}
+  .hero .gl{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.hero .gl div{flex-direction:column;gap:2px;padding:8px 10px;font-size:12px}.hero .gl b{font-size:20px}
+  .cam{aspect-ratio:3/4}
+}
