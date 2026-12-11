@@ -3,7 +3,7 @@
    and uses the system share sheet / print dialog for files. Same window.api surface as the desktop preload. */
 (function () {
 'use strict';
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const CAP = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
 // native plugin proxy (works without a bundler: capacitor.js provides registerPlugin)
 const plug = name => (window.Capacitor.Plugins && window.Capacitor.Plugins[name]) || window.Capacitor.registerPlugin(name);

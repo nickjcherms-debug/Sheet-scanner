@@ -23,7 +23,7 @@ async function stub(ctx) {
     const nA = await p.evaluate(() => __T.S.assessments.length);
     await p.click('nav [data-v=settings]'); ok(await p.isVisible('#acct-in'), 'Settings shows Sign in with Google');
     p.on('framenavigated', f => { if (f === p.mainFrame()) console.log('   nav', f.url().slice(0, 90)); }); p.on('console', m => console.log('   con', m.text().slice(0, 150))); await p.click('#acct-in'); await p.waitForURL(/localhost:8769\/(#settings)?$/, { timeout: 15000 }); await p.waitForFunction(() => window.__T && window.__T.S);
-    await p.waitForFunction(() => { const s = __T.settings().account; return s && s.synced; }, null, { timeout: 15000 });
+    await p.waitForFunction(() => { const s = window.__T && window.__T.settings && __T.settings().account; return s && s.synced; }, null, { timeout: 15000 });
     ok((await p.evaluate(() => __T.settings().account.email)) === 'teacher@example.org', 'back in the app and signed in');
     const lib = JSON.parse(DRIVE[Object.keys(DRIVE)[0]]); ok(lib.assessments.length >= nA, `assessments saved to Google (${lib.assessments.length})`);
     ok(!JSON.stringify(lib).includes('"results"'), 'no scores uploaded');

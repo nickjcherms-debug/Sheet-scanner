@@ -390,6 +390,9 @@ function drawOv(q, w, h, col) { const r = ov.getBoundingClientRect(); ov.width =
   const poly = (pts, lw, fill) => { if (fl) pts = pts.map(p => [w - p[0], p[1]]); c.beginPath(); pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](ox + p[0] * s, oy + p[1] * s)); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } c.lineWidth = lw; c.stroke(); };
   c.strokeStyle = col; c.lineJoin = 'round';
   if (q.location) { poly(SS.qrCorners(q.location), 4); return; }
+  if (q.corners) { const P = q.corners, ord = [P[0], P[1], P[3], P[2]]; poly(ord, 3, col === '#3fbf75' ? 'rgba(63,191,117,.12)' : 'rgba(233,162,59,.10)');
+    const r = Math.max(7, Math.hypot(P[0][0] - P[1][0], P[0][1] - P[1][1]) * s * 7 / 191.9 * .9);   // corner squares are 7 mm
+    P.forEach(p => { let x = p[0]; if (fl) x = w - x; c.lineWidth = 3; c.strokeStyle = col; c.strokeRect(ox + x * s - r, oy + p[1] * s - r, 2 * r, 2 * r); }); return; }
   poly(q.pts, 5, col === '#3fbf75' ? 'rgba(63,191,117,.14)' : 'rgba(233,162,59,.12)'); if (q.qr && q.pts !== q.qr) poly(q.qr, 2); }
 // Sounds: a camera-shutter click on capture, then a rising chirp (scored), a single low tone (needs review) or a double low buzz (repeat / not counted).
 let actx; const soundOn = () => settings().sound !== false;
@@ -406,7 +409,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const HOLD = { prev: null, still: 0, sharpMax: 0, noQR: 0, kind: '', full: 0 };
 async function burstRead(img0, q0) {
   const frames = [{ img: img0, q: q0 }];
-  for (let k = 0; k < 1; k++) { await sleep(130); const im = grab(); if (!im) break; const q = jsQR(im.data, im.width, im.height, { inversionAttempts: 'dontInvert' }); if (q && SS.parseQR(q.data)) frames.push({ img: im, q }); }
+  for (let k = 0; k < 1; k++) { await sleep(130); const im = grab(); if (!im) break; const c = SS.cornersLive(im, null), q = c && SS.qrFromCorners(im, c.pts); if (q) frames.push({ img: im, q }); }
   shutter();
   const sh = processFrames(frames, 'Camera', { live: true });
   if (sh.fail) { setStatus('Hold the sheet flat and still', 'bad', sh.fail + ' Keep all four corner squares in view.'); return false; }
@@ -419,26 +422,30 @@ async function burstRead(img0, q0) {
   else setStatus(`ID ${sh.id}: ${sh.score.s} / ${sh.score.p}`, 'ok', 'Scored. Remove this sheet and slide in the next one.' + (sh.lowres ? ' Tip: the sheet looks small; move the camera closer for more reliable reading.' : ''));
   return true;
 }
-// Each tick: find the QR code (the sheet is then located by its four corner squares), coach the teacher, and capture
-// once the sheet is big enough, still and sharp.
+// Each tick: find the QR code and the four black corner squares, outline the page from the corners, coach the teacher,
+// and capture only when all four corners are in view and the sheet is big enough, still and sharp.
 const MINPPM = 2.6;   // below about 2.6 camera pixels per mm, bubbles are too small to read safely
 function guide(msg, why) { setStatus(msg, '', why); }
 function tick() { clearTimeout(CAM.timer); if (!CAM.stream) return; CAM.timer = setTimeout(async () => { if (CAM.busy || !$('#cam-auto').checked) { tick(); return; } CAM.busy = true;
   try { const img = grab(); if (img) {
-    // a reduced copy first (fast on a busy desk), the full frame every other tick for small or distant codes
-    const full = () => { const f = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' }); return f && SS.parseQR(f.data) ? f : null; };
-    let q = HOLD.useFull ? full() : SS.qrSmall(img, 1280); if (!q && !HOLD.useFull && ++HOLD.full % 2 === 0) { q = full(); if (q) HOLD.useFull = true; } if (!q) HOLD.useFull = false;   // stay on the full frame while it is the one that finds the code
-    const ref = q ? SS.qrCorners(q.location) : null;
-    if (!ref) { drawOv(null); CAM.miss++; HOLD.prev = null; HOLD.still = 0; if (CAM.miss >= 1 && !CAM.armed) { CAM.armed = true; HOLD.sharpMax = 0; } if (CAM.armed && CAM.miss >= 3) guide('Point the camera at an answer sheet', 'Keep the whole sheet, with all four corner squares, in view.'); }
-    else { CAM.miss = 0; const side = Math.max(20, Math.hypot(ref[0][0] - ref[1][0], ref[0][1] - ref[1][1]));
-      const move = HOLD.prev ? ref.reduce((t, p, i) => t + Math.hypot(p[0] - HOLD.prev[i][0], p[1] - HOLD.prev[i][1]), 0) / 4 / side : 1; HOLD.prev = ref;
-      HOLD.still = move < .012 ? HOLD.still + 1 : 0;
+    // 1) the four black corner squares (fast, on a reduced frame); 2) the QR code read through them, straightened.
+    // An empty desk finds no corners, so nothing slower runs. If a corner is hidden, look for the QR code on a reduced frame now and then.
+    const c0 = SS.cornersLive(img, null); let q = c0 ? SS.qrFromCorners(img, c0.pts) : null, cn = q ? (SS.cornersLive(img, q) || c0) : c0;
+    if (!c0 && ++HOLD.full % 3 === 0) { q = SS.qrSmall(img, 1280); if (q) cn = SS.cornersLive(img, q); }
+    if (!cn) { drawOv(null); CAM.miss++; HOLD.prev = null; HOLD.still = 0; if (CAM.miss >= 1 && !CAM.armed) { CAM.armed = true; HOLD.sharpMax = 0; }
+      if (CAM.armed && CAM.miss >= 3) guide(q ? 'Show all four corner squares' : 'Point the camera at an answer sheet', 'Keep the whole sheet, with all four black corner squares, in view.'); }
+    else { CAM.miss = 0; const P = cn.pts, d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), width = (d(P[0], P[1]) + d(P[2], P[3])) / 2;
+      const move = HOLD.prev ? P.reduce((t, p, i) => t + d(p, HOLD.prev[i]), 0) / 4 / width : 1; HOLD.prev = P;
+      HOLD.still = move < .006 ? HOLD.still + 1 : 0;
       if (!CAM.armed && move > .08 && move < 1) { CAM.armed = true; HOLD.sharpMax = 0; }   // a new sheet slid in over the old one
-      const sharp = SS.sharpness(img, q); HOLD.sharpMax = Math.max(HOLD.sharpMax * .97, sharp);
-      const small = side / SS.QR.s < MINPPM, steady = HOLD.still >= 2, focused = sharp >= HOLD.sharpMax * .8 && sharp > 4;
-      drawOv(q, img.width, img.height, !CAM.armed || (!small && steady && focused) ? '#3fbf75' : '#e9a23b');
+      const sharp = q ? SS.sharpness(img, q) : 0; if (q) HOLD.sharpMax = Math.max(HOLD.sharpMax * .97, sharp);
+      const all4 = cn.have === 4, small = width / 191.9 < MINPPM, steady = HOLD.still >= 2, focused = q && sharp >= HOLD.sharpMax * .8 && sharp > 4;
+      const good = all4 && !small && steady && focused && !cn.noqr;
+      drawOv({ corners: P, have: cn.found || null, all4 }, img.width, img.height, !CAM.armed || good ? '#3fbf75' : '#e9a23b');
       if (CAM.armed) {
-        if (small) guide('Move closer', 'The sheet is too small in the picture to read the bubbles. Fill more of the view with it.');
+        if (!all4) guide(`Show all four corner squares (${cn.have} of 4 found)`, 'Move the sheet or the camera so every black corner square is in the picture.');
+        else if (small) guide('Move closer', 'The sheet is too small in the picture to read the bubbles. Fill more of the view with it.');
+        else if (!q || cn.noqr) guide('Move closer', 'The corners are found; the QR code is still too small or blurry to read.');
         else if (!steady) guide('Hold still…', 'Let go of the sheet so it lies flat.');
         else if (!focused) guide('Focusing…', 'Waiting for a sharp picture.');
         else { setStatus('Reading…', '', ''); await burstRead(img, q); HOLD.still = 0; } } } } }
