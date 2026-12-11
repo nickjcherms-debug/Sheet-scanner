@@ -6,7 +6,7 @@ fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT, { recursive:
 const copyDir = (a, b) => { fs.mkdirSync(b, { recursive: true }); for (const f of fs.readdirSync(a)) { const s = path.join(a, f), d = path.join(b, f); fs.statSync(s).isDirectory() ? copyDir(s, d) : fs.copyFileSync(s, d); } };
 copyDir(SRC, OUT);
 fs.copyFileSync(path.join(__dirname, 'node_modules', '@capacitor', 'core', 'dist', 'capacitor.js'), path.join(OUT, 'capacitor.js'));
-for (const f of ['api-web.js', 'mobile.css', 'sw.js', 'register-sw.js', 'manifest.webmanifest', 'install.html']) fs.copyFileSync(path.join(WEBSRC, f), path.join(OUT, f));
+for (const f of ['api-web.js', 'mobile.css', 'sw.js', 'register-sw.js', 'manifest.webmanifest', 'install.html', 'auth.html', 'account-config.json']) fs.copyFileSync(path.join(WEBSRC, f), path.join(OUT, f));
 for (const f of fs.readdirSync(path.join(WEBSRC, 'icons'))) { fs.mkdirSync(path.join(OUT, 'icons'), { recursive: true }); fs.copyFileSync(path.join(WEBSRC, 'icons', f), path.join(OUT, 'icons', f)); }
 let html = fs.readFileSync(path.join(OUT, 'index.html'), 'utf8');
 const head = `<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">

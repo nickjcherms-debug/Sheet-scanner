@@ -3,7 +3,7 @@
    and uses the system share sheet / print dialog for files. Same window.api surface as the desktop preload. */
 (function () {
 'use strict';
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const CAP = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
 // native plugin proxy (works without a bundler: capacitor.js provides registerPlugin)
 const plug = name => (window.Capacitor.Plugins && window.Capacitor.Plugins[name]) || window.Capacitor.registerPlugin(name);
@@ -62,6 +62,29 @@ async function shareFiles(files, m) {
   mailto(m, '\n\nAttach the downloaded CSV files to this email.'); return { mode: 'download' };
 }
 async function saveFiles(files) { if (CAP) return shareFiles(files, { subject: files.length + ' CSV files', body: '' }); for (const f of files) { await saveText(f.name, f.text, 'text/csv'); await new Promise(r => setTimeout(r, 350)); } return {}; }
+// Google sign-in. Web app (and iPhone/iPad): the page goes to Google and comes back through auth.html.
+// Android app: Google opens in the phone's browser and auth.html hands the result back to the app.
+const GTOK = 'ss-gtok';
+function gUrl(cfg, scope, hint, state) { const q = new URLSearchParams({ client_id: cfg.webClientId, redirect_uri: cfg.redirect, response_type: 'token', scope, state, include_granted_scopes: 'true', prompt: hint ? '' : 'select_account' }); if (!hint) q.delete('login_hint'); else q.set('login_hint', hint); if (!q.get('prompt')) q.delete('prompt'); return (cfg.authUrl || 'https://accounts.google.com/o/oauth2/v2/auth') + '?' + q; }
+function keepTok(p) { const t = { access_token: p.get('access_token'), exp: Date.now() + (+p.get('expires_in') || 3600) * 1000 }; try { localStorage.setItem(GTOK, JSON.stringify(t)); } catch (e) {} return { access_token: t.access_token, expires_in: Math.round((t.exp - Date.now()) / 1000) }; }
+const google = {
+  async signIn(cfg, scope, hint) {
+    if (!cfg.webClientId) throw new Error('Google sign-in is not set up yet');
+    const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    if (CAP) { const App = plug('App'), Browser = plug('Browser'), state = 'app:' + nonce;
+      return new Promise(async (res, rej) => { let h = null; const done = () => { if (h) h.remove(); Browser.close().catch(() => {}); };
+        h = await App.addListener('appUrlOpen', ev => { if (!String(ev.url).startsWith('org.ishs.sheetscanner://auth')) return; done(); const p = new URLSearchParams(String(ev.url).split('#')[1] || '');
+          if (p.get('state') !== state) return rej(new Error('Sign-in did not match; try again')); if (!p.get('access_token')) return rej(new Error(p.get('error') === 'access_denied' ? 'Sign-in was cancelled' : (p.get('error') || 'Sign-in did not finish'))); res(keepTok(p)); });
+        Browser.addListener && Browser.addListener('browserFinished', () => setTimeout(() => rej(new Error('Sign-in was cancelled')), 1500));
+        Browser.open({ url: gUrl(cfg, scope, hint, state), presentationStyle: 'popover' }).catch(e => { done(); rej(e); }); }); }
+    try { localStorage.setItem('ss-gstate', 'web:' + nonce); } catch (e) {}
+    location.href = gUrl(cfg, scope, hint, 'web:' + nonce); return new Promise(() => {});   // the page leaves for Google and comes back
+  },
+  async token() { try { const t = JSON.parse(localStorage.getItem(GTOK) || 'null'); if (t && t.exp > Date.now() + 60000) return { access_token: t.access_token, expires_in: Math.round((t.exp - Date.now()) / 1000) }; } catch (e) {} return null; },
+  async signOut() { try { const t = JSON.parse(localStorage.getItem(GTOK) || 'null'); localStorage.removeItem(GTOK); if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t.access_token), { method: 'POST', mode: 'no-cors' }).catch(() => {}); } catch (e) {} return true; },
+  // just back from Google (web): the token, or an error message
+  async consume() { try { const err = localStorage.getItem('ss-gerr'); if (err) { localStorage.removeItem('ss-gerr'); return { error: err }; } if (localStorage.getItem('ss-gjust')) { localStorage.removeItem('ss-gjust'); return await google.token(); } } catch (e) {} return null; }
+};
 function pickFile(accept) { return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; if (accept) i.accept = accept; i.style.display = 'none'; document.body.appendChild(i);
   i.onchange = async () => { const f = i.files && i.files[0]; i.remove(); if (!f) return res(null); res({ name: f.name, text: await f.text() }); }; i.click(); setTimeout(() => { if (document.body.contains(i) && !i.files.length) { /* stays until chosen */ } }, 60000); }); }
 // ---- printing: Android print framework in the app (includes Save as PDF), the browser print dialog elsewhere ----
@@ -97,7 +120,7 @@ window.api = {
   info: async () => ({ dataDir: PLATFORM === 'android' ? 'Saved inside the Sheet Scanner app on this device' : 'Saved in this browser on this device', version: VERSION, platform: PLATFORM, device: navigator.userAgent }),
   openData: async () => null, openLogs: async () => null, openCameraPrivacy: async () => null,
   log,
-  saveFiles, shareFiles,
+  saveFiles, shareFiles, google,
   saveFile: (name, text) => saveText(name, text, name.endsWith('.csv') ? 'text/csv' : 'text/plain'),
   openFile: filters => pickFile(filters && filters[0] ? filters[0].extensions.map(e => '.' + e).join(',') : ''),
   savePDF: (html, name) => printHTML(html, name).then(ok => ok ? name : null),

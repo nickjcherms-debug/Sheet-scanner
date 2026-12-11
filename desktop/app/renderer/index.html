@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self' blob:; media-src 'self' blob: mediastream:; font-src 'self'; connect-src 'self' data: blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; media-src 'self' blob: mediastream:; font-src 'self'; connect-src 'self' data: blob: https://www.googleapis.com https://openidconnect.googleapis.com https://nickjcherms-debug.github.io">
 <title>Sheet Scanner</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -74,7 +74,8 @@
 <script src="sheet.js"></script>
 <script src="digits.js"></script>
 <script src="reader.js"></script>
-<script src="pagefind.js"></script>
+<script src="account-config.js"></script>
+<script src="account.js"></script>
 <script src="app.js"></script>
 <script src="guide.js"></script>
 </body>

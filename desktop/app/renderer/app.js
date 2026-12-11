@@ -15,7 +15,7 @@ let S = null, INFO = {}, SYNC = null; const WEB = !!api.isWeb; const PDFHINT = '
 const Q = [], LOG = []; const tally = { ok: 0, rv: 0, x: 0 };
 let saveT = null, saving = Promise.resolve();
 function save(now_) { clearTimeout(saveT); const run = () => { saving = saving.then(() => api.save(S)).catch(e => { toast('Could not save. Check the log folder.'); api.log('error', 'save ' + e); }); };
-  if (now_) run(); else saveT = setTimeout(run, 250); }
+  if (now_) run(); else saveT = setTimeout(run, 250); window.dispatchEvent(new Event('ss-saved')); }
 function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms || 3600); }
 const getA = id => S.assessments.find(a => a.id === id);
 const settings = () => S.settings;
@@ -89,7 +89,7 @@ function renderEdit() {
   <div class="row between" style="margin-bottom:14px">
     <div class="row"><label class="f">Assessment<select id="a-pick" style="min-width:260px">${opts(S.cur)}</select></label>
       <div class="row" style="align-self:flex-end"><button class="btn dark" id="a-new">New</button><select id="a-tpl" aria-label="New from template" style="max-width:200px"><option value="">New from template…</option>${S.templates.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div></div>
-    <div class="row" style="align-self:flex-end"><button class="btn small" id="a-undo" ${UNDO.length ? '' : 'disabled'}>Undo</button><button class="btn small" id="a-dup">Duplicate</button><button class="btn small" id="a-savetpl">Save as template</button><button class="btn small" id="a-del">Delete</button></div>
+    <div class="row" style="align-self:flex-end"><button class="btn small" id="a-undo" ${UNDO.length ? '' : 'disabled'}>Undo</button><button class="btn small" id="a-dup">Duplicate</button><button class="btn small" id="a-savetpl">Save as template</button><button class="btn small" id="a-del">Delete</button><button class="btn small" id="a-share" title="Email a copy of this assessment and its key to a colleague">Share a copy</button><button class="btn small" id="a-import" title="Add an assessment a colleague sent you">Import shared</button></div>
   </div>
   <div id="a-conf"></div>
   <div class="split">
@@ -203,6 +203,8 @@ V.addEventListener('click', async e => { const a = getA(S.cur), t = e.target.clo
   switch (t.id) {
     case 'a-new': { const c = { id: uid(), name: 'New assessment', instructions: '', sections: [], items: Array.from({ length: 20 }, () => newItem()), created: now(), updated: now() }; S.assessments.push(c); S.cur = c.id; UNDO = []; save(); renderEdit(); $('#e-name').select(); break; }
     case 'a-undo': undo(); break;
+    case 'a-share': if (window.ACCT) ACCT.shareCopy(a); break;
+    case 'a-import': if (window.ACCT) ACCT.importCopy(); break;
     case 'a-dup': { const c = JSON.parse(JSON.stringify(a)); c.id = uid(); c.name = (a.name + ' (copy)').slice(0, 56); c.created = c.updated = now(); c.items.forEach(it => it.id = uid(5)); S.assessments.push(c); S.cur = c.id; save(); renderEdit(); toast('Duplicated. The copy has its own sheet code.'); break; }
     case 'a-savetpl': { const c = JSON.parse(JSON.stringify(a)); c.id = 'T' + uid(5); c.updated = now(); const ex = S.templates.findIndex(x => x.name === a.name); if (ex >= 0) S.templates[ex] = c; else S.templates.push(c); save(); renderEdit(); toast(`Saved "${a.name}" as a template`); break; }
     case 'a-del': if (S.assessments.length < 2) { toast('Keep at least one assessment'); break; }
@@ -294,8 +296,8 @@ function thumb(img) { const c = document.createElement('canvas'), s = Math.min(1
   const t = document.createElement('canvas'); t.width = img.width; t.height = img.height; t.getContext('2d').putImageData(img, 0, 0); c.getContext('2d').drawImage(t, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .8); }
 // frames: [{img, q}] of one sheet. Returns the sheet record, or {fail} for live camera frames that should be retried.
 function processFrames(frames, src, opt = {}) {
-  const locs = frames.map(f => SS.locateSmart(f.img, f.q, { quad: f.quad })).filter(l => l.ok); const first = frames[0];
-  if (!locs.length) { const loc0 = SS.locateSmart(first.img, first.q, { quad: first.quad }); if (opt.live) return { fail: loc0.error };
+  const locs = frames.map(f => SS.locate(f.img, f.q)).filter(l => l.ok); const first = frames[0];
+  if (!locs.length) { const loc0 = SS.locate(first.img, first.q); if (opt.live) return { fail: loc0.error };
     // Nothing that looks like an answer sheet (no QR code, no corner squares): skip it instead of filling Review with junk.
     if (!first.q && !SS.findQR(first.img)) { const sh = { n: nextN(), src, issues: [], notSheet: true, discarded: true, thumb: thumb(first.img) }; tally.x++; LOG.unshift(sh); renderLog(); return sh; } const sh = { n: nextN(), src, issues: [{ kind: 'manual', msg: loc0.error + ' Enter this sheet by hand, or discard it and rescan.', thumb: thumb(first.img), aid: S.cur, ver: 'A', id: '', ans: [] }] }; addSheet(sh); return sh; }
   const loc = locs[0], same = locs.filter(l => l.code && loc.code && l.code.id === loc.code.id && l.code.ver === loc.code.ver); const use = loc.code ? same : [loc];
@@ -364,7 +366,6 @@ async function startCam(silent) {
   $('#cam-toggle').textContent = 'Stop camera'; $('#cam-snap').disabled = false; CAM.armed = true; CAM.miss = 0; CAM.wanted = true; chip();
   setStatus('Ready for a sheet', '', CAM.state === 'lowres' ? `Low camera resolution (${CAM.res}). Fill more of the view with the sheet, or use a higher-resolution camera.` : 'Slide a sheet under the camera. Keep all four corner squares in view.');
   try { actx = actx || new AudioContext(); actx.resume(); } catch (e) {}   // iPhone/iPad only allow sound after a tap
-  if (SS.loadCV) SS.loadCV().catch(e => api.log('warn', 'page detection off: ' + e.message));
   tick(); return true;
 }
 function stopCam(keepWanted) { if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop()); CAM.stream = null; clearTimeout(CAM.timer); if (!keepWanted) CAM.wanted = false;
@@ -403,9 +404,9 @@ function flash() { const c = $('#cam'); c.classList.remove('flash'); void c.offs
 // Live scanning: wait until the sheet is in view, still and sharp, then read 2 frames and combine them.
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const HOLD = { prev: null, still: 0, sharpMax: 0, noQR: 0, kind: '', full: 0 };
-async function burstRead(img0, q0, quad0) {
-  const frames = [{ img: img0, q: q0, quad: quad0 }];
-  for (let k = 0; k < 1; k++) { await sleep(130); const im = grab(); if (!im) break; const q = jsQR(im.data, im.width, im.height, { inversionAttempts: 'dontInvert' }); if (q && SS.parseQR(q.data)) frames.push({ img: im, q }); else if (!q0 && quad0) frames.push({ img: im, q: null, quad: (SS.findPage(im, 480) || {}).quad }); }
+async function burstRead(img0, q0) {
+  const frames = [{ img: img0, q: q0 }];
+  for (let k = 0; k < 1; k++) { await sleep(130); const im = grab(); if (!im) break; const q = jsQR(im.data, im.width, im.height, { inversionAttempts: 'dontInvert' }); if (q && SS.parseQR(q.data)) frames.push({ img: im, q }); }
   shutter();
   const sh = processFrames(frames, 'Camera', { live: true });
   if (sh.fail) { setStatus('Hold the sheet flat and still', 'bad', sh.fail + ' Keep all four corner squares in view.'); return false; }
@@ -418,43 +419,33 @@ async function burstRead(img0, q0, quad0) {
   else setStatus(`ID ${sh.id}: ${sh.score.s} / ${sh.score.p}`, 'ok', 'Scored. Remove this sheet and slide in the next one.' + (sh.lowres ? ' Tip: the sheet looks small; move the camera closer for more reliable reading.' : ''));
   return true;
 }
-// Each tick: look for the page outline (OpenCV) and the QR code, coach the teacher, and capture once the sheet is
-// big enough, fully in view, still and sharp.
+// Each tick: find the QR code (the sheet is then located by its four corner squares), coach the teacher, and capture
+// once the sheet is big enough, still and sharp.
 const MINPPM = 2.6;   // below about 2.6 camera pixels per mm, bubbles are too small to read safely
-function pageInfo(pg, w) { if (!pg) return null; const q = pg.quad, d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  const short = Math.min((d(q[0], q[1]) + d(q[2], q[3])) / 2, (d(q[1], q[2]) + d(q[3], q[0])) / 2); return { ppm: short / 215.9, edge: pg.edge, quad: q, frac: pg.frac }; }
 function guide(msg, why) { setStatus(msg, '', why); }
 function tick() { clearTimeout(CAM.timer); if (!CAM.stream) return; CAM.timer = setTimeout(async () => { if (CAM.busy || !$('#cam-auto').checked) { tick(); return; } CAM.busy = true;
-  try { const img = grab(); if (img) { const cvOn = !!SS.cvReady(), pg = cvOn ? SS.findPage(img, 480) : null, pi = pageInfo(pg);
-    // QR: near the page corners when the outline is visible (fast); otherwise on a reduced frame; full frame only without page detection
-    let q = pi ? SS.qrNearCorners(img, pi.quad) : null; if (!q && (!pi || ++HOLD.full % 3 === 0)) q = cvOn ? SS.qrSmall(img, 800) : jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' }); const ok = q && SS.parseQR(q.data);
-    const ref = pi ? pi.quad : ok ? SS.qrCorners(q.location) : null;   // the page outline is the steadier reference when it is visible
-    if (!ref) { drawOv(null); CAM.miss++; HOLD.prev = null; HOLD.still = 0; HOLD.noQR = 0; if (CAM.miss >= 1 && !CAM.armed) { CAM.armed = true; HOLD.sharpMax = 0; } if (CAM.armed && CAM.miss >= 2) guide('Point the camera at an answer sheet', 'Hold the phone or camera about 12 to 18 inches above the sheet.'); }
-    else { CAM.miss = 0; const side = Math.max(30, Math.hypot(ref[0][0] - ref[1][0], ref[0][1] - ref[1][1]));
-      const kind = pi ? 'pg' : 'qr', move = HOLD.prev && HOLD.kind === kind ? ref.reduce((t, p, i) => t + Math.hypot(p[0] - HOLD.prev[i][0], p[1] - HOLD.prev[i][1]), 0) / 4 / side : 1; HOLD.prev = ref; HOLD.kind = kind;
-      HOLD.still = move < (kind === 'qr' ? .012 : .006) ? HOLD.still + 1 : 0;
-      // a sheet swapped in without lifting the old one clear: a big move after a capture means a new sheet
-      if (!CAM.armed && move > .08 && move < 1) { CAM.armed = true; HOLD.sharpMax = 0; }
-      const sharp = ok ? SS.sharpness(img, q) : 10; if (ok) HOLD.sharpMax = Math.max(HOLD.sharpMax * .97, sharp);
-      const qc = ok && SS.qrCorners(q.location), ppm = pi && (!pi.edge || !ok) ? pi.ppm : Math.hypot(qc[0][0] - qc[1][0], qc[0][1] - qc[1][1]) / SS.QR.s;
-      const small = ppm < MINPPM, cut = pi && pi.edge && !ok, steady = HOLD.still >= 2, focused = !ok || (sharp >= HOLD.sharpMax * .8 && sharp > 4);
-      const good = !small && !cut && steady && focused, col = !CAM.armed || good ? '#3fbf75' : '#e9a23b';
-      drawOv({ pts: ref, qr: qc || null }, img.width, img.height, col);
+  try { const img = grab(); if (img) {
+    // a reduced copy first (fast on a busy desk), the full frame every other tick for small or distant codes
+    const full = () => { const f = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' }); return f && SS.parseQR(f.data) ? f : null; };
+    let q = HOLD.useFull ? full() : SS.qrSmall(img, 1280); if (!q && !HOLD.useFull && ++HOLD.full % 2 === 0) { q = full(); if (q) HOLD.useFull = true; } if (!q) HOLD.useFull = false;   // stay on the full frame while it is the one that finds the code
+    const ref = q ? SS.qrCorners(q.location) : null;
+    if (!ref) { drawOv(null); CAM.miss++; HOLD.prev = null; HOLD.still = 0; if (CAM.miss >= 1 && !CAM.armed) { CAM.armed = true; HOLD.sharpMax = 0; } if (CAM.armed && CAM.miss >= 3) guide('Point the camera at an answer sheet', 'Keep the whole sheet, with all four corner squares, in view.'); }
+    else { CAM.miss = 0; const side = Math.max(20, Math.hypot(ref[0][0] - ref[1][0], ref[0][1] - ref[1][1]));
+      const move = HOLD.prev ? ref.reduce((t, p, i) => t + Math.hypot(p[0] - HOLD.prev[i][0], p[1] - HOLD.prev[i][1]), 0) / 4 / side : 1; HOLD.prev = ref;
+      HOLD.still = move < .012 ? HOLD.still + 1 : 0;
+      if (!CAM.armed && move > .08 && move < 1) { CAM.armed = true; HOLD.sharpMax = 0; }   // a new sheet slid in over the old one
+      const sharp = SS.sharpness(img, q); HOLD.sharpMax = Math.max(HOLD.sharpMax * .97, sharp);
+      const small = side / SS.QR.s < MINPPM, steady = HOLD.still >= 2, focused = sharp >= HOLD.sharpMax * .8 && sharp > 4;
+      drawOv(q, img.width, img.height, !CAM.armed || (!small && steady && focused) ? '#3fbf75' : '#e9a23b');
       if (CAM.armed) {
         if (small) guide('Move closer', 'The sheet is too small in the picture to read the bubbles. Fill more of the view with it.');
-        else if (cut) guide('Fit the whole sheet in view', 'Part of the page is outside the picture. Keep all four corner squares in view.');
         else if (!steady) guide('Hold still…', 'Let go of the sheet so it lies flat.');
         else if (!focused) guide('Focusing…', 'Waiting for a sharp picture.');
-        else if (ok) { setStatus('Reading…', '', ''); await burstRead(img, q, pi && pi.quad); HOLD.still = 0; }
-        else { // the page is visible but its QR code is too small or blurred to read straight from the frame: straighten the page and look again
-          const r = SS.rectify(img, pi.quad), rq = r && SS.findQR(r);
-          if (rq && SS.parseQR(rq.data)) { setStatus('Reading…', '', ''); await burstRead(img, null, pi.quad); HOLD.still = 0; }
-          else if (++HOLD.noQR >= 4) { const l = r && SS.locate(r); if (!l || !l.ok) { guide("This isn't a Sheet Scanner answer sheet", 'No QR code or corner squares were found on this page. Use a sheet printed from Sheet Scanner.'); if (HOLD.noQR === 4) beep('dup'); } else guide('Hold still…', 'Reading the QR code…'); }
-          else guide('Hold still…', 'Finding the QR code…'); } } } } }
+        else { setStatus('Reading…', '', ''); await burstRead(img, q); HOLD.still = 0; } } } } }
   catch (e) { api.log('error', 'tick ' + (e.stack || e)); }
   CAM.busy = false; tick(); }, 200); }
 $('#cam-snap').addEventListener('click', async () => { const img = grab(); if (!img) return; const q = SS.findQR(img);
-  if (q) { await burstRead(img, q); return; } shutter(); const pg = SS.cvReady() ? SS.findPage(img) : null; const sh = processFrames([{ img, q: null, quad: pg && pg.quad }], 'Camera (manual capture)');
+  if (q) { await burstRead(img, q); return; } shutter(); const sh = processFrames([{ img, q: null }], 'Camera (manual capture)');
   if (sh.notSheet) { beep('dup'); setStatus("That isn't a Sheet Scanner answer sheet", 'bad', 'No QR code or corner squares were found.'); return; } flash(); beep(sh.rejected ? 'dup' : sh.issues.length ? 'review' : 'ok'); setStatus(sh.done ? `ID ${sh.id}: ${sh.score.s} / ${sh.score.p}` : 'Saved to Review', sh.done ? 'ok' : 'bad', ''); });
 
 /* files */
@@ -466,7 +457,6 @@ async function handleFiles(files) { if (!files.length) return; const pr = $('#pr
   for (const f of files) { if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) { try { const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise; for (let p = 1; p <= pdf.numPages; p++) pages.push({ pdf, p, name: f.name }); } catch (e) { api.log('error', 'pdf ' + e); toast(`${f.name} could not be opened`); } }
     else if (f.type.startsWith('image/')) pages.push({ file: f, name: f.name }); }
   let done = 0, ok = 0, rv = 0, skip = 0;
-  if (pages.length && SS.loadCV) { setStatus('Getting ready…', '', 'Loading page detection'); try { await SS.loadCV(); } catch (e) { api.log('warn', 'page detection off: ' + e.message); } }
   for (const pg of pages) { try { let img;
       if (pg.pdf) { const page = await pg.pdf.getPage(pg.p), vp0 = page.getViewport({ scale: 1 }), sc = Math.min(2.4, 2200 / Math.max(vp0.width, vp0.height)), vp = page.getViewport({ scale: sc }); const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
         const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await page.render({ canvasContext: x, viewport: vp }).promise; img = x.getImageData(0, 0, c.width, c.height); }
@@ -693,6 +683,7 @@ async function renderSettings() {
   const lostSel = st.cam && st.cam.label && !p ? `<li><span class="dot bad"></span><div><b>${esc(st.cam.label)}</b><small>Disconnected. Waiting for it to be plugged back in.</small></div><span></span></li>` : '';
   el.innerHTML = `<h2>Settings</h2><p class="sub">Devices, reading, classes, backups and sync.</p>
   <div class="split even"><div>
+   ${window.ACCT ? ACCT.panel() : ''}
    <div class="panel"><div class="row between"><h3 style="margin:0">Cameras</h3><button class="btn small" id="s-rescan">Check again</button></div>
      <ul class="devlist">${camRows}${lostSel}</ul>${!CAM.devices.length && !lostSel ? '<p class="warnline">No camera detected.</p>' : ''}
      ${CAM.state === 'blocked' ? `<p class="warnline">${esc(CAM.msg)}</p>` : ''}${CAM.state === 'lowres' ? `<p class="warnline">This camera is running at ${CAM.res}. 1280×720 or higher reads more reliably.</p>` : ''}
@@ -772,6 +763,7 @@ api.onMenu(async m => { if (m === 'backup') { await saving; await api.backup('ma
   try { const q = await api.loadQueue(); q.filter(sh => sh && Array.isArray(sh.issues) && sh.issues.length).forEach(sh => { Q.push(sh); LOG.push(sh); }); tally.rv = Q.length; if (Q.length && !res.recovered) toast(`${Q.length} sheet${Q.length > 1 ? 's' : ''} from last time still need review`); } catch (e) { api.log('warn', 'queue load ' + e); }
   $('#cam-flip').checked = !!settings().mirror; $('#cam-auto').checked = settings().autoscan !== false;
   show('home'); renderLog(); renderBadge(); probe(); if (!settings().tourDone && !window.__NO_TOUR) setTimeout(startTour, 700);
-  window.__T = { exportFiles, CSVS, settings,  get S() { return S; }, Q, LOG, processImage, SS, keyHash, show, regrade, endTour };
+  if (window.ACCT) ACCT.init({ get S() { return S; }, save, settings, toast, uid, now, esc, renderEdit, renderHome, api });
+  window.__T = { ACCT: window.ACCT, exportFiles, CSVS, settings,  get S() { return S; }, Q, LOG, processImage, SS, keyHash, show, regrade, endTour };
 })();
 })();

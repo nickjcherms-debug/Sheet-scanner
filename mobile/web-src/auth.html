@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Signing in…</title>
+<style>body{font:17px system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;padding:16px;background:#faf8f5;color:#2b2522;text-align:center}a{color:#9d2235;font-weight:700}</style></head>
+<body><div><h2 id="t">Signing in to Sheet Scanner…</h2><p id="m"></p></div>
+<script>
+// Google sends the sign-in back here. For the Android app (state starts "app:") pass it on to the app; for the web app
+// keep it for this site and go back to the app.
+(function () {
+  var h = location.hash.slice(1), p = new URLSearchParams(h), st = p.get('state') || '';
+  if (st.indexOf('app:') === 0) { location.href = 'org.ishs.sheetscanner://auth#' + h; document.getElementById('m').innerHTML = 'Returning to the Sheet Scanner app… <br><br><a href="org.ishs.sheetscanner://auth#' + h.replace(/"/g, '') + '">Open Sheet Scanner</a>'; return; }
+  try { var want = localStorage.getItem('ss-gstate'); localStorage.removeItem('ss-gstate');
+    if (p.get('access_token') && want && want === st) { localStorage.setItem('ss-gtok', JSON.stringify({ access_token: p.get('access_token'), exp: Date.now() + (+p.get('expires_in') || 3600) * 1000 })); localStorage.setItem('ss-gjust', '1'); }
+    else localStorage.setItem('ss-gerr', p.get('error') === 'access_denied' ? 'Sign-in was cancelled' : (p.get('error') || 'Sign-in did not finish')); } catch (e) {}
+  location.replace('./#settings');
+})();
+</script></body></html>

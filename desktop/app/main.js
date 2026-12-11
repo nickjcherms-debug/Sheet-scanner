@@ -1,10 +1,13 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, session, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, Menu, safeStorage } = require('electron');
+const http = require('http');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const store = require('./store');
 
+if (process.env.SHEET_SCANNER_DATA) app.setPath('userData', process.env.SHEET_SCANNER_DATA);   // tests: separate data folders act as separate computers
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 app.commandLine.appendSwitch('disable-component-update');
 
@@ -122,6 +125,44 @@ handle('files:share', async (files, mail) => {
   try { await shell.openExternal(`mailto:${encodeURIComponent(mail.to || '').replace(/%40/g, '@')}?${q}`); } catch (e) { log('warn', 'mailto ' + e.message); }
   shell.showItemInFolder(paths[0]); return { mode: 'folder', folder: dir };
 });
+// ---- Google sign-in (Windows): the system browser + a one-time local address (Google's method for installed apps, with
+// PKCE). The long-lived sign-in (refresh token) is kept encrypted by Windows for this user only. ----
+const GTOK = () => path.join(DATA_DIR, 'google-signin.bin');
+const b64u = b => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function readRefresh() { try { const b = fs.readFileSync(GTOK()); return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(b) : b.toString('utf8'); } catch (e) { return null; } }
+function writeRefresh(t) { try { fs.writeFileSync(GTOK(), safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(t) : Buffer.from(t, 'utf8')); } catch (e) { log('error', 'google token save ' + e); } }
+async function tokenReq(cfg, params) {
+  const r = await fetch(cfg.tokenUrl || 'https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params).toString() });
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error_description || j.error || 'Google token request failed (' + r.status + ')'); e.code = j.error; throw e; } return j;
+}
+const donePage = ok => `<!doctype html><meta charset="utf-8"><title>Sheet Scanner</title><body style="font:18px system-ui;display:grid;place-items:center;height:90vh;color:#2b2522;background:#faf8f5"><div style="text-align:center"><div style="font-size:44px;color:${ok ? '#1f7a45' : '#9d2235'}">${ok ? '&#10003;' : '&#10007;'}</div><h2>${ok ? 'Signed in to Sheet Scanner' : 'Sign-in did not finish'}</h2><p>You can close this tab and go back to Sheet Scanner.</p></div>`;
+let gPending = null;
+handle('google:signIn', async (cfg, scope, hint) => {
+  if (!cfg || !cfg.desktopClientId) throw new Error('Google sign-in is not set up yet');
+  if (gPending) { try { gPending.close(); } catch (e) {} }
+  const verifier = b64u(crypto.randomBytes(32)), challenge = b64u(crypto.createHash('sha256').update(verifier).digest()), state = b64u(crypto.randomBytes(12));
+  const srv = http.createServer(); gPending = srv; await new Promise(r => srv.listen(0, '127.0.0.1', r)); const redirect = `http://127.0.0.1:${srv.address().port}/`;
+  const q = new URLSearchParams({ client_id: cfg.desktopClientId, redirect_uri: redirect, response_type: 'code', scope, code_challenge: challenge, code_challenge_method: 'S256', state, access_type: 'offline', prompt: 'consent' }); if (hint) q.set('login_hint', hint);
+  const code = await new Promise((res, rej) => {
+    const to = setTimeout(() => { srv.close(); rej(new Error('Sign-in timed out')); }, 10 * 60000);
+    srv.on('close', () => { clearTimeout(to); rej(new Error('Sign-in was cancelled')); });
+    srv.on('request', (rq, rs) => { const u = new URL(rq.url, redirect); if (u.pathname !== '/') { rs.writeHead(404); return rs.end(); }
+      const ok = !!u.searchParams.get('code') && u.searchParams.get('state') === state; rs.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); rs.end(donePage(ok));
+      clearTimeout(to); ok ? res(u.searchParams.get('code')) : rej(new Error(u.searchParams.get('error') === 'access_denied' ? 'Sign-in was cancelled' : (u.searchParams.get('error') || 'Sign-in failed'))); setTimeout(() => srv.close(), 50); });
+    shell.openExternal((cfg.authUrl || 'https://accounts.google.com/o/oauth2/v2/auth') + '?' + q.toString()).catch(rej);
+  });
+  gPending = null;
+  const t = await tokenReq(cfg, { code, client_id: cfg.desktopClientId, client_secret: cfg.desktopClientSecret || '', redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier });
+  if (t.refresh_token) writeRefresh(t.refresh_token); if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+  return { access_token: t.access_token, expires_in: t.expires_in };
+});
+handle('google:token', async (cfg) => {
+  const rt = readRefresh(); if (!rt || !cfg || !cfg.desktopClientId) return null;
+  try { const t = await tokenReq(cfg, { refresh_token: rt, client_id: cfg.desktopClientId, client_secret: cfg.desktopClientSecret || '', grant_type: 'refresh_token' }); return { access_token: t.access_token, expires_in: t.expires_in }; }
+  catch (e) { if (e.code === 'invalid_grant') { try { fs.unlinkSync(GTOK()); } catch (x) {} return null; } throw e; }
+});
+handle('google:signOut', async (cfg) => { const rt = readRefresh(); try { fs.unlinkSync(GTOK()); } catch (e) {} if (rt) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(rt), { method: 'POST' }).catch(() => {}); return true; });
+handle('google:consume', async () => null);
 handle('file:open', async (filters) => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: filters || [{ name: 'Text', extensions: ['csv', 'txt', 'json'] }] });
   if (r.canceled) return null; return { name: path.basename(r.filePaths[0]), text: fs.readFileSync(r.filePaths[0], 'utf8') };

@@ -32,7 +32,7 @@ const S = [
     <div>${fig('settings.png', 'Settings → Cameras: every connected camera, its status and resolution, with troubleshooting steps.')}</div></div>`],
   ['g-scan', 'Scan the sheets', `<div class="two"><div>
     <ol><li>Open <b>Scan</b> and click <b>Start camera</b>.</li><li>Slide one sheet under the camera and <b>let go</b>. The outline turns orange while the scanner waits for the sheet to be still and sharp ("Hold still…", "Focusing…").</li>
-    <li>The scanner finds the edges of the page and outlines it. Follow the message under the picture: <b>Move closer</b>, <b>Fit the whole sheet in view</b>, <b>Hold still</b>.</li><li>When the outline turns green, the scanner takes two quick pictures, combines them and plays a shutter click.</li><li>Check <b>Last sheet read</b>: green rings show what was read; orange boxes go to Review.</li><li>Remove the sheet and slide in the next one. The scanner won't read the same sheet twice.</li></ol>
+    <li>The scanner finds the QR code and the four black corner squares and outlines the code. Follow the message on the picture: <b>Move closer</b> or <b>Hold still</b>. Keep all four corner squares in view.</li><li>When the outline turns green, the scanner takes two quick pictures, combines them and plays a shutter click.</li><li>Check <b>Last sheet read</b>: green rings show what was read; orange boxes go to Review.</li><li>Remove the sheet and slide in the next one. The scanner won't read the same sheet twice.</li></ol>
     <p><b>Repeat sheets:</b> if a student ID already has a score for this assessment, the new sheet is not counted and you hear a low double buzz. To replace scores instead, or decide each time, change <b>Repeat sheets</b> in Settings.</p>
     <p><b>Written ID:</b> the boxes above the ID bubbles are a check. If the handwriting and the bubbles disagree (for example, the bubbled ID isn't on the roster but the written one is), the sheet goes to Review with the written number suggested.</p>
     <p><b>Not an answer sheet:</b> a page without the Sheet Scanner QR code and corner squares is skipped and listed as "Not an answer sheet".</p>
@@ -62,6 +62,13 @@ const S = [
   ['g-backup', 'Backups, restore and using two computers', `
     <ul><li>A backup is made every day you use the app and before deleting, clearing, regrading, importing or restoring. The 40 newest are kept in <b>Settings → Backups</b>; click <b>Restore</b> on any of them.</li><li><b>Save a backup file</b> to keep a copy elsewhere, such as a USB drive.</li>
     <li><b>Two computers:</b> in <b>Settings → Sync</b> choose a folder both can reach, such as a Google Drive for desktop folder. Assessments, keys and scores then stay in step.</li></ul>`],
+  ['g-account', 'Google account: your assessments on every device', `
+    <p>In <b>Settings → Google account</b>, press <b>Sign in with Google</b>. Your assessments, answer keys, templates and settings are saved in a private Sheet Scanner file in your own Google Drive (a hidden app folder only Sheet Scanner can open). Sign in with the same Google account on your computer, phone and tablet and they all show the same assessments. Changes upload a few seconds after you make them.</p>
+    <ul><li><b>Not uploaded:</b> scores, bubbled answers and rosters stay on the device that scanned them. Use Results → Email CSV files to move scores.</li>
+    <li><b>Deleting</b> an assessment on one device deletes it on the others. If that device had scores for it, a backup is saved first (Settings → Backups).</li>
+    <li><b>Windows</b> opens your web browser to sign in and stays signed in. <b>Phones, tablets and the web app</b> may ask you to sign in again after a while; press <b>Sign in again</b> in Settings.</li>
+    <li><b>Share a copy</b> (Assessments tab) emails an assessment and its key to a colleague. They press <b>Import shared</b> and pick the file. Their copy gets its own sheet code, so they print their own sheets.</li>
+    <li>If a school account says access is blocked by your administrator, ask district IT to allow Sheet Scanner, or use a personal Google account.</li></ul>`],
   ['g-trouble', 'Troubleshooting', `
     <ul><li><b>"Hold the sheet flat and still" keeps showing:</b> make sure all four black corner squares are in the picture and nothing covers them. Move the camera up a little.</li>
     <li><b>Light pencil marks go to Review:</b> raise <b>Mark sensitivity</b> in Settings one step. If erased marks are being counted, lower it.</li>

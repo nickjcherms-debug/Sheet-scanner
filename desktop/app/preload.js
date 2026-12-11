@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
   log: (level, msg) => inv('log', level, msg),
   saveFile: (name, text, filters) => inv('file:save', name, text, filters),
   saveFiles: files => inv('files:save', files),
+  google: { signIn: (cfg, scope, hint) => inv('google:signIn', cfg, scope, hint), token: (cfg, scope, hint) => inv('google:token', cfg, scope, hint), signOut: cfg => inv('google:signOut', cfg), consume: () => inv('google:consume') },
   shareFiles: (files, mail) => inv('files:share', files, mail),
   openFile: filters => inv('file:open', filters),
   savePDF: (html, name) => inv('pdf:save', html, name),
