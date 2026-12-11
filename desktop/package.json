@@ -1,0 +1,35 @@
+{
+  "name": "sheet-scanner",
+  "productName": "Sheet Scanner",
+  "version": "1.2.0",
+  "description": "Bubble-sheet assessment scanner for teachers",
+  "author": "Nicholas Cherms",
+  "main": "app/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win dir --x64 && node build/stamp.js && build/makensis.sh"
+  },
+  "build": {
+    "appId": "edu.sheetscanner.app",
+    "productName": "Sheet Scanner",
+    "files": [
+      "app/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": "dir",
+      "signAndEditExecutable": false,
+      "icon": "build/icon.ico"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "resedit": "^2.0.3",
+    "@fontsource/schibsted-grotesk": "^5.1.1"
+  }
+}
