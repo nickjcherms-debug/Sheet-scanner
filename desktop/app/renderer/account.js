@@ -129,7 +129,7 @@
     return `<div class="panel acct" id="acct"><h3>Google account</h3><div class="acct-who"><span class="avatar">${C.esc((a.name || a.email || '?')[0].toUpperCase())}</span><div><b>${C.esc(a.name || a.email)}</b><small>${C.esc(a.email)}</small></div></div>
       <p class="note" id="acct-msg">${A.busy ? 'Syncing…' : A.err === 'signin' ? 'Sign in again to keep syncing.' : bad ? 'Last sync failed: ' + C.esc(A.err) : 'Assessments synced ' + ago(a.synced) + '.'}</p>
       <div class="row">${A.err === 'signin' ? '<button class="btn primary" id="acct-re">Sign in again</button>' : '<button class="btn" id="acct-sync">Sync now</button>'}<button class="btn" id="acct-out">Sign out</button></div>
-      <p class="note">Saved in a private Sheet Scanner file in your Google Drive that only this app can open. Scores, answers and rosters are not uploaded.</p></div>`;
+      <p class="note">Saved in a private Sheet Scanner file in your Google Drive that only this app can open. Scores, answers and rosters are not uploaded. <a href="https://nickjcherms-debug.github.io/Sheet-scanner/privacy.html" target="_blank" rel="noopener">Privacy policy</a></p></div>`;
   };
   function paint() { const el = document.getElementById('acct'); if (el) el.outerHTML = A.panel(); const chip = document.getElementById('acctchip'); if (chip) chip.outerHTML = A.chip(); }
   A.chip = () => { const a = acc(); return `<button class="acctchip${a ? ' on' : ''}${A.err && a ? ' bad' : ''}" id="acctchip" title="${a ? C.esc(a.email) : 'Sign in with Google'}">${a ? C.esc((a.name || a.email || '?')[0].toUpperCase()) : 'Sign in'}</button>`; };

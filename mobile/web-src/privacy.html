@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#9d2235">
+<title>Sheet Scanner privacy policy</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+@font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk-latin-400-normal.woff2) format("woff2");font-weight:400}
+@font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk-latin-700-normal.woff2) format("woff2");font-weight:700}
+:root{--brick:#9d2235;--gold:#c5b358;--ink:#1d1819;--mute:#5f5759;--line:#e1dace;--bg:#f6f3ec;--card:#fff}
+@media (prefers-color-scheme:dark){:root{--ink:#f1ecea;--mute:#bdb3b5;--line:#3b3335;--bg:#171314;--card:#221d1e}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Schibsted Grotesk",Segoe UI,Arial,sans-serif}
+header{background:var(--brick);color:#fff;padding:max(22px,env(safe-area-inset-top)) max(16px,5vw) 22px;box-shadow:inset 0 -5px 0 var(--gold)}
+header h1{margin:0;font-size:clamp(28px,5vw,40px);letter-spacing:-.02em}header p{margin:6px 0 0;color:#f7dfe3}
+main{max-width:780px;margin:0 auto;padding:28px max(16px,4vw) 56px}
+h2{font-size:22px;margin:32px 0 8px;letter-spacing:-.01em}p,li{max-width:68ch}ul{padding-left:22px}li{margin:6px 0}
+.sum{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--brick);border-radius:12px;padding:16px 20px}
+.sum ul{margin:6px 0}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;vertical-align:top;padding:10px 8px;border-bottom:1px solid var(--line)}th{font-size:14px;color:var(--mute)}
+.scroll{overflow-x:auto}a{color:var(--brick)}@media (prefers-color-scheme:dark){a{color:#e6a3ae}}
+footer{color:var(--mute);font-size:14px;margin-top:40px}
+</style>
+</head>
+<body>
+<header><h1>Privacy policy</h1><p>Sheet Scanner · Effective December 11, 2026</p></header>
+<main>
+<div class="sum"><b>In short</b>
+<ul>
+<li>Sheet Scanner has no server of its own. Your data stays on your device, or in your own Google Drive if you choose to sign in.</li>
+<li>Scores, students' answers and class rosters never leave the device that scanned them unless you send them yourself.</li>
+<li>Students are identified only by ID number. The app has no place for student names.</li>
+<li>No ads, no analytics, no tracking, and nothing is sold or shared.</li>
+</ul></div>
+
+<h2>Who we are</h2>
+<p>Sheet Scanner is a free tool for teachers that grades bubble answer sheets. It was made by a teacher at Indian Springs High School and runs as a Windows program, an Android app, and a web app at <a href="https://nickjcherms-debug.github.io/Sheet-scanner/">nickjcherms-debug.github.io/Sheet-scanner</a>. In this policy, "we" means the person who publishes Sheet Scanner, and "you" means the teacher using it.</p>
+
+<h2>What the app keeps, and where</h2>
+<div class="scroll"><table>
+<tr><th>Information</th><th>Where it is kept</th><th>Leaves your device?</th></tr>
+<tr><td>Assessments, answer keys, templates</td><td>Your device</td><td>Only if you sign in with Google (saved to your own Google Drive), or if you use <b>Share a copy</b></td></tr>
+<tr><td>App settings (sounds, repeat-sheet rule, email address for exports)</td><td>Your device</td><td>Only if you sign in with Google</td></tr>
+<tr><td>Student ID numbers, scores, bubbled answers, score history</td><td>Your device</td><td>No, unless you email or save CSV files yourself</td></tr>
+<tr><td>Class rosters (lists of student ID numbers)</td><td>Your device</td><td>No</td></tr>
+<tr><td>Camera pictures and uploaded scans</td><td>Read on your device. Small cut-outs of unclear marks are kept until you finish Review</td><td>No</td></tr>
+<tr><td>Backups</td><td>Your device (and a shared folder you choose, on Windows)</td><td>Only to a folder you pick</td></tr>
+</table></div>
+<p>On Windows, data is stored in your user profile (%APPDATA%\Sheet Scanner). On Android and in the web app, it is stored in the app's own storage on the device. We never see it.</p>
+
+<h2>Signing in with Google (optional)</h2>
+<p>You can use Sheet Scanner without an account. If you choose <b>Sign in with Google</b>, the app asks Google for:</p>
+<ul>
+<li><b>Your name and email address</b> (the openid, email and profile permissions), only to show which account is signed in.</li>
+<li><b>Access to Sheet Scanner's own app folder in your Google Drive</b> (the drive.appdata permission). This is a hidden folder that only Sheet Scanner can open. The app cannot see, read, change or delete any of your other Drive files.</li>
+</ul>
+<p>In that folder the app keeps one file with your assessments, answer keys, templates and the settings listed above, so they appear on every device where you sign in. Scores, answers, rosters and scanned images are never put there.</p>
+<p>The Google data goes directly between your device and Google. It does not pass through any server of ours. Sign-in is remembered on your device: on Windows, the sign-in token is encrypted for your Windows user; on phones, tablets and the web app, a short-lived access token is kept in the app's storage.</p>
+<p><b>Google API Services User Data Policy.</b> Sheet Scanner's use and transfer of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. We use this data only to provide the sync feature described here. We do not use it for advertising, do not sell it, do not let people read it, and do not use it to train AI models.</p>
+
+<h2>Email and sharing</h2>
+<p>When you press <b>Email CSV files</b> or <b>Share a copy</b>, the app makes the files on your device and hands them to your email app or your device's share menu. You choose who receives them. Those files then follow the privacy rules of the email or storage service you use. Shared assessments contain questions and answer keys, not student data.</p>
+
+<h2>Camera</h2>
+<p>The camera is used only while the Scan screen is on, to read answer sheets. Pictures are processed on your device and are not uploaded or saved, except for small cut-outs of marks that need your review.</p>
+
+<h2>Student information</h2>
+<p>Sheet Scanner is used by teachers, not students. It stores student ID numbers and scores, never names, and keeps them on the teacher's device. Teachers are responsible for handling exported score files according to their school's rules and student privacy laws such as FERPA.</p>
+
+<h2>What we do not do</h2>
+<ul>
+<li>No advertising, analytics, crash reporting or tracking cookies.</li>
+<li>No selling, renting or sharing of any data.</li>
+<li>No collection of data on a server: we do not run one. The web app's pages are hosted on GitHub Pages, which, like any website host, may record standard visit logs under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</li>
+</ul>
+
+<h2>Deleting your data</h2>
+<ul>
+<li><b>On a device:</b> uninstall the app (Windows offers to delete your data during uninstall), or clear the app's or website's storage. Results → <b>Clear all scores</b> removes the scores for one assessment.</li>
+<li><b>In Google Drive:</b> sign out in Settings, then in Google Drive go to <b>Settings → Manage apps → Sheet Scanner → Options → Delete hidden app data</b>.</li>
+<li><b>Remove Sheet Scanner's access to your Google account</b> at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+</ul>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new version will be posted on this page with a new effective date. Changes that affect how your data is handled will also be noted in the app's update notes.</p>
+
+<h2>Contact</h2>
+<p>Questions about privacy: open an issue at <a href="https://github.com/nickjcherms-debug/Sheet-scanner/issues">github.com/nickjcherms-debug/Sheet-scanner/issues</a>.</p>
+
+<footer><a href="install.html">← Sheet Scanner home</a></footer>
+</main>
+</body>
+</html>

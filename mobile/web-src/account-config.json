@@ -1,5 +1,5 @@
 {
-  "webClientId": "WEB-CLIENT-ID.apps.googleusercontent.com",
-  "desktopClientId": "DESKTOP-CLIENT-ID.apps.googleusercontent.com",
-  "desktopClientSecret": "DESKTOP-CLIENT-SECRET"
+  "webClientId": "",
+  "desktopClientId": "",
+  "desktopClientSecret": ""
 }
