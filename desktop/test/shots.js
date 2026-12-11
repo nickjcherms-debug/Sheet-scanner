@@ -1,0 +1,11 @@
+const { launch, sheetFile, upload, OUT } = require('./helpers'); const fs=require('fs'),os=require('os'),path=require('path');
+(async()=>{ const D=fs.mkdtempSync(path.join(os.tmpdir(),'sh-')); const {app,w}=await launch(D);
+ await w.selectOption('#e-sa','screen'); await w.selectOption('#e-ver','AB'); await w.waitForTimeout(400);
+ await w.screenshot({path:path.join(OUT,'shot-edit.png'),fullPage:true});
+ const a=await w.evaluate(()=>JSON.parse(JSON.stringify(__T.S.assessments[0])));
+ const r=a.items.map(it=>it.t==='P'?[]:it.key.slice()); r[2]=[];
+ await upload(w, await sheetFile(w,a,r,'111222','sh1',{ext:'.png'}));
+ const r2=a.items.map(it=>it.t==='P'?[]:it.key.slice()); 
+ await upload(w, await sheetFile(w,a,r2,'111333','sh2',{ext:'.png',ver:'B'}));
+ await w.click('nav button[data-v=review]'); await w.waitForTimeout(400); await w.screenshot({path:path.join(OUT,'shot-review.png'),fullPage:true});
+ await app.close(); })();
