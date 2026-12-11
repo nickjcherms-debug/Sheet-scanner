@@ -1,0 +1,9 @@
+node_modules/
+dist/
+mobile/www/
+mobile/test/out/
+desktop/test/out/
+desktop/test/bench/*/
+*.jks
+*.keystore
+signing.env
