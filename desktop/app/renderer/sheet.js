@@ -10,7 +10,8 @@ const TRK = { xL: 12, xR: 206.5, size: 2.2 };
 const ID = { x: 27, dx: 6.2, y: 54, dy: 5.4, cols: 6, r: 2.1 };
 const LAYOUTS = {
   S: { key: 'S', name: 'Standard (up to 50)', max: 50, rows: 17, cols: [19, 81, 143], y: 116, dy: 8.5, bx: 11, bdx: 5.1, r: 2.1, maxCh: 10, maxPts: 8, num: 3.4, lab: 2.5, samp: 1.5 },
-  D: { key: 'D', name: 'Dense (51 to 100)', max: 100, rows: 25, cols: [16, 62, 108, 154], y: 113, dy: 6, bx: 9.2, bdx: 4.6, r: 1.85, maxCh: 6, maxPts: 5, num: 2.8, lab: 2.2, samp: 1.3 }
+  D: { key: 'D', name: 'Dense (51 to 100)', max: 100, rows: 25, cols: [16, 62, 108, 154], y: 113, dy: 6, bx: 9.2, bdx: 4.6, r: 1.85, maxCh: 6, maxPts: 5, num: 2.8, lab: 2.2, samp: 1.3 },
+  G: { key: 'G', name: 'Large print (up to 30)', max: 30, rows: 15, cols: [22, 112], y: 118, dy: 9.8, bx: 13, bdx: 7.2, r: 2.9, maxCh: 10, maxPts: 8, num: 4.6, lab: 3.3, samp: 1.8 }
 };
 const TYPES = {
   M: { l: 'Multiple choice', short: 'MC', min: 2, max: 10, def: 4 },
@@ -19,7 +20,7 @@ const TYPES = {
   J: { l: 'Matching', short: 'Match', min: 2, max: 10, def: 6 },
   P: { l: 'Short answer (teacher points)', short: 'Short ans.', min: 2, max: 10, def: 4 }
 };
-const layoutKey = a => a.items.length > 50 ? 'D' : 'S';
+const layoutKey = a => a.items.length > 50 ? 'D' : a.large && a.items.length <= 30 ? 'G' : 'S';
 const L = a => LAYOUTS[layoutKey(a)];
 const itemPos = (Lo, i) => ({ x0: Lo.cols[Math.floor(i / Lo.rows)], y: Lo.y + (i % Lo.rows) * Lo.dy });
 const bub = (Lo, i, k) => { const p = itemPos(Lo, i); return [p.x0 + Lo.bx + k * Lo.bdx, p.y]; };
@@ -73,48 +74,57 @@ function sectionRanges(a) {
   return out.filter(r => r.name);
 }
 // opts.key: draw the correct answers (instructor copy)
+// Student sheets can print in Spanish (a.lang 'es'); the layout is identical, so reading is unaffected.
+const ES = { 'Period': 'Periodo', 'Date': 'Fecha', 'Do not write your name on this sheet.': 'No escribas tu nombre en esta hoja.', 'Student ID': 'Número de estudiante', 'Code': 'Código', 'Version': 'Versión',
+  'Instructions': 'Instrucciones', 'Sections': 'Secciones', 'Marking': 'Cómo marcar', 'Right': 'Bien', 'Wrong': 'Mal', 'pts': 'pts', 'questions': 'preguntas',
+  'Fill each bubble completely with a dark pencil or pen. Erase changes cleanly.': 'Rellena cada círculo por completo con lápiz o pluma oscura. Borra bien los cambios.',
+  'Write your 6-digit ID in the boxes and fill one bubble under each digit.': 'Escribe tu número de 6 dígitos en las casillas y rellena un círculo debajo de cada dígito.',
+  'Items marked * : fill ALL answers that apply.': 'Preguntas con * : rellena TODAS las respuestas correctas.',
+  'Items marked # are scored by your teacher: leave them empty.': 'Las preguntas con # las califica tu maestro: déjalas en blanco.',
+  'teacher scored': 'lo califica el maestro', 'Do not fold or write near the corner squares': 'No dobles la hoja ni escribas cerca de los cuadros de las esquinas' };
 function sheetSVG(a, opts = {}) {
-  const Lo = L(a), o = [], F = 'font-family="Arial,Helvetica,sans-serif"';
+  const Lo = L(a), o = [], F = 'font-family="Arial,Helvetica,sans-serif"', T = t => (a.lang === 'es' && !opts.key && ES[t]) || t;
+  const labs = it => a.lang === 'es' && !opts.key && it.t === 'T' ? ['V', 'F'] : labels(it);   // Verdadero / Falso
   o.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PW} ${PH}" width="${PW}mm" height="${PH}mm" ${F}><rect width="${PW}" height="${PH}" fill="#fff"/>`);
   MK.forEach(([x, y]) => o.push(`<rect x="${x - MSZ / 2}" y="${y - MSZ / 2}" width="${MSZ}" height="${MSZ}" fill="#000"/>`));
   o.push(`<text x="20" y="19" font-size="${a.name.length > 40 ? 5 : 6}" font-weight="700">${esc(a.name.slice(0, 56))}</text>`);
   if (opts.key) o.push(`<text x="20" y="29" font-size="4" font-weight="700" fill="#b3261e">INSTRUCTOR ANSWER KEY. DO NOT DISTRIBUTE.</text>`);
   else {
     // No name field: sheets identify students by ID only.
-    o.push(`<text x="20" y="29" font-size="3.6">Period</text><line x1="33" y1="29.5" x2="48" y2="29.5" stroke="#000" stroke-width=".25"/>`);
-    o.push(`<text x="54" y="29" font-size="3.6">Date</text><line x1="63" y1="29.5" x2="88" y2="29.5" stroke="#000" stroke-width=".25"/>`);
-    o.push(`<text x="94" y="29" font-size="2.9" fill="#555">Do not write your name on this sheet.</text>`);
+    o.push(`<text x="20" y="29" font-size="3.6">${T('Period')}</text><line x1="${a.lang === 'es' && !opts.key ? 37 : 33}" y1="29.5" x2="48" y2="29.5" stroke="#000" stroke-width=".25"/>`);
+    o.push(`<text x="54" y="29" font-size="3.6">${T('Date')}</text><line x1="${a.lang === 'es' && !opts.key ? 65 : 63}" y1="29.5" x2="88" y2="29.5" stroke="#000" stroke-width=".25"/>`);
+    o.push(`<text x="94" y="29" font-size="2.9" fill="#555">${T('Do not write your name on this sheet.')}</text>`);
   }
   o.push(qrPath(`SG3:${a.id}:${Lo.key}${a._ver ? ':' + a._ver : ''}`, QR.x, QR.y, QR.s));
   trackRows(a).forEach(y => [TRK.xL, TRK.xR].forEach(x => o.push(`<rect x="${(x - TRK.size / 2).toFixed(2)}" y="${(y - TRK.size / 2).toFixed(2)}" width="${TRK.size}" height="${TRK.size}" fill="#000"/>`)));
-  o.push(`<text x="${QR.x + QR.s / 2}" y="${QR.y + QR.s + 3.6}" font-size="2.8" text-anchor="middle" fill="#444">Code ${a.id}</text>`);
-  if (a._ver) o.push(`<rect x="146" y="10" width="15" height="15" rx="1.5" fill="none" stroke="#000" stroke-width=".5"/><text x="153.5" y="21.6" font-size="11" font-weight="700" text-anchor="middle">${a._ver}</text><text x="153.5" y="28.5" font-size="2.6" text-anchor="middle" fill="#444">Version</text>`);
-  o.push(`<text x="20" y="40.5" font-size="3.6" font-weight="700">Student ID</text>`);
+  o.push(`<text x="${QR.x + QR.s / 2}" y="${QR.y + QR.s + 3.6}" font-size="2.8" text-anchor="middle" fill="#444">${T('Code')} ${a.id}</text>`);
+  if (a._ver) o.push(`<rect x="146" y="10" width="15" height="15" rx="1.5" fill="none" stroke="#000" stroke-width=".5"/><text x="153.5" y="21.6" font-size="11" font-weight="700" text-anchor="middle">${a._ver}</text><text x="153.5" y="28.5" font-size="2.6" text-anchor="middle" fill="#444">${T('Version')}</text>`);
+  o.push(`<text x="20" y="40.5" font-size="3.6" font-weight="700">${T('Student ID')}</text>`);
   for (let c = 0; c < 6; c++) { const x = ID.x + c * ID.dx; o.push(`<rect x="${x - 2.7}" y="43" width="5.4" height="6.5" fill="none" stroke="#000" stroke-width=".3"/>`);
     for (let d = 0; d < 10; d++) { const [cx, cy] = idb(c, d); o.push(`<circle cx="${cx}" cy="${cy}" r="${ID.r}" fill="none" stroke="#555" stroke-width=".25"/><text x="${cx}" y="${cy + .9}" font-size="2.5" text-anchor="middle" fill="#9a9a9a">${d}</text>`); } }
   // instructions box
   o.push(`<rect x="72" y="40" width="128" height="64" rx="1.5" fill="none" stroke="#bbb" stroke-width=".3"/>`);
   let y = 46; const line = (t, sz, bold, fill) => { o.push(`<text x="76" y="${y}" font-size="${sz}"${bold ? ' font-weight="700"' : ''}${fill ? ` fill="${fill}"` : ''}>${esc(t)}</text>`); y += sz * 1.45; };
   const instr = wrap(a.instructions, 82).slice(0, 4);
-  if (instr.length) { line('Instructions', 3.2, true); instr.forEach(t => line(t, 2.9)); y += 1; }
+  if (instr.length) { line(T('Instructions'), 3.2, true); instr.forEach(t => line(t, 2.9)); y += 1; }
   const secs = sectionRanges(a);
-  if (secs.length) { line('Sections', 3.2, true); const txt = secs.map(s => `${s.name} (${s.from}${s.to > s.from ? '–' + s.to : ''})`).join('   ·   '); wrap(txt, 82).slice(0, 3).forEach(t => line(t, 2.9)); y += 1; }
+  if (secs.length) { line(T('Sections'), 3.2, true); const txt = secs.map(s => `${s.name} (${s.from}${s.to > s.from ? '–' + s.to : ''})`).join('   ·   '); wrap(txt, 82).slice(0, 3).forEach(t => line(t, 2.9)); y += 1; }
   const rules = ['Fill each bubble completely with a dark pencil or pen. Erase changes cleanly.', 'Write your 6-digit ID in the boxes and fill one bubble under each digit.'];
   if (a.items.some(it => it.t === 'S')) rules.push('Items marked * : fill ALL answers that apply.');
   if (a.items.some(it => it.t === 'P')) rules.push('Items marked # are scored by your teacher: leave them empty.');
-  line('Marking', 3.2, true); rules.forEach(t => line(t, 2.8));
+  line(T('Marking'), 3.2, true); rules.forEach(t => line(T(t), 2.8));
   const ey = Math.min(101, y + 1.5);
-  o.push(`<text x="76" y="${ey + 1}" font-size="2.8" font-weight="700">Right</text><circle cx="89" cy="${ey}" r="2" fill="#111"/><text x="98" y="${ey + 1}" font-size="2.8" font-weight="700">Wrong</text>`);
+  o.push(`<text x="76" y="${ey + 1}" font-size="2.8" font-weight="700">${T('Right')}</text><circle cx="89" cy="${ey}" r="2" fill="#111"/><text x="98" y="${ey + 1}" font-size="2.8" font-weight="700">${T('Wrong')}</text>`);
   [[115, '<path d="M-1.2 0l.9 1 1.6-2" stroke="#111" stroke-width=".5" fill="none"/>'], [121, '<path d="M-1 -1l2 2M1 -1l-2 2" stroke="#111" stroke-width=".5"/>'], [127, '<circle r=".7" fill="#111"/>'], [133, '<path d="M0 -2a2 2 0 0 0 0 4z" fill="#111"/>']]
     .forEach(([x, g]) => o.push(`<g transform="translate(${x} ${ey})"><circle r="2" fill="none" stroke="#555" stroke-width=".25"/>${g}</g>`));
   // items
   a.items.forEach((it, i) => { const p = itemPos(Lo, i); const mark = it.t === 'S' ? '*' : it.t === 'P' ? '#' : '';
     o.push(`<text x="${p.x0 + Lo.bx - 2.9}" y="${p.y + Lo.num * .35}" font-size="${Lo.num}" font-weight="700" text-anchor="end">${i + 1}${mark}</text>`);
-    if (it.t === 'P' && a.saMode === 'screen') { const [cx] = bub(Lo, i, 0); o.push(`<text x="${cx - Lo.r}" y="${p.y + Lo.lab * .36}" font-size="${Lo.lab}" fill="#777">teacher scored (${it.n - 1} pts)</text>`); return; }
-    labels(it).forEach((lab, k) => { const [cx, cy] = bub(Lo, i, k); const on = opts.key && it.t !== 'P' && (it.key || []).includes(k);
+    if (it.t === 'P' && a.saMode === 'screen') { const [cx] = bub(Lo, i, 0); o.push(`<text x="${cx - Lo.r}" y="${p.y + Lo.lab * .36}" font-size="${Lo.lab}" fill="#777">${T('teacher scored')} (${it.n - 1} pts)</text>`); return; }
+    labs(it).forEach((lab, k) => { const [cx, cy] = bub(Lo, i, k); const on = opts.key && it.t !== 'P' && (it.key || []).includes(k);
       o.push(`<circle cx="${cx}" cy="${cy}" r="${Lo.r}" fill="${on ? '#1a1a1a' : 'none'}" stroke="#555" stroke-width=".25"/><text x="${cx}" y="${cy + Lo.lab * .36}" font-size="${Lo.lab}" text-anchor="middle" fill="${on ? '#fff' : '#9a9a9a'}">${lab}</text>`); });
     if (it.t === 'P') { const [cx] = bub(Lo, i, it.n - 1); o.push(`<text x="${cx + Lo.r + .8}" y="${p.y + Lo.lab * .36}" font-size="${Lo.lab * .9}" fill="#777">pts</text>`); } });
-  o.push(`<text x="${PW / 2}" y="269" font-size="2.6" text-anchor="middle" fill="#777">${a.items.length} questions · Do not fold or write near the corner squares</text></svg>`);
+  o.push(`<text x="${PW / 2}" y="269" font-size="2.6" text-anchor="middle" fill="#777">${a.items.length} ${T('questions')} · ${T('Do not fold or write near the corner squares')}</text></svg>`);
   return o.join('');
 }
 // y positions (mm) of every row that gets timing dots: the 10 ID rows and each used answer row

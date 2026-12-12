@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const SS = window.SS, api = window.api;
+const SS = window.SS, AN = window.AN, api = window.api;
 const $ = s => document.querySelector(s), esc = SS.esc;
 const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const uid = n => { let s = ''; const a = new Uint8Array(n || 6); crypto.getRandomValues(a); for (const v of a) s += ALPH[v % ALPH.length]; return s; };
@@ -34,7 +34,7 @@ function sample() {
   [3, 0, 5, 2].forEach(v => { const it = newItem('J', 6, sB.id); it.key = [v]; items.push(it); });
   const p = newItem('P', 5, sC.id); p.note = '4 pts: claim + two pieces of evidence. 2 pts: claim with one piece. 0: no claim.'; items.push(p);
   items[0].pc = { 2: 50 }; items[0].note = 'C earns half credit: partially correct definition.';
-  return { id: uid(), name: 'Sample quiz (edit or delete)', instructions: 'Answer every question. You may not use notes.', sections: [sA, sB, sC], items, created: now(), updated: now() };
+  return { id: uid(), sample: true, name: 'Sample quiz (edit or delete)', instructions: 'Answer every question. You may not use notes.', sections: [sA, sB, sC], items, created: now(), updated: now() };
 }
 function touch(a) { if (a.vB && a.vB.length !== a.items.length) a.vB = SS.shuffleOrder(a, a.vScope); a.updated = now(); save(); }
 function keyHash(a) { const s = JSON.stringify(a.items.map(it => [it.t, it.n, it.key, it.pts, it.w, it.partial, it.pc])); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
@@ -45,7 +45,7 @@ const scanned = a => Object.keys(resultsOf(a)).length;
 const VIEWS = ['home', 'edit', 'scan', 'review', 'results', 'settings', 'guide'];
 function show(v, anchor) { document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v)); VIEWS.forEach(x => $('#v-' + x).hidden = x !== v); CURVIEW = v; banners(); renderTip(v); render(v, anchor); window.scrollTo(0, 0); }
 let CURVIEW = 'home';
-function render(v, anchor) { if (v === 'home') renderHome(); if (v === 'guide') { $('#v-guide').innerHTML = window.GUIDE.html(); if (anchor) { const el = document.getElementById(anchor); if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 30); } } if (v === 'edit') renderEdit(); if (v === 'review') renderReview(); if (v === 'results') renderResults(); if (v === 'settings') renderSettings(); }
+function render(v, anchor) { if (v === 'home') renderHome(); if (v === 'guide') { $('#v-guide').innerHTML = window.GUIDE.html(); if (anchor) { const el = document.getElementById(anchor); if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 30); } } if (v === 'edit') renderEdit(); if (v === 'review') renderReview(); if (v === 'scan') renderClassSet(); if (v === 'results') renderResults(); if (v === 'settings') renderSettings(); }
 document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); });
 $('#devchip').addEventListener('click', () => show('settings'));
 $('#brand').addEventListener('click', () => show('home'));
@@ -56,7 +56,7 @@ const TIPS = {
   edit: ['Make the answer sheet here.', 'Name it, set the number of questions, click the right answer for each one (or type the key), then print. The preview on the right is exactly what prints.', 'make'],
   scan: ['Slide one sheet at a time under the camera.', 'Let go so it lies flat and follow the message (Move closer, Hold still). When the outline turns green the scanner reads it, clicks, and shows what it read. A student who already has a score is not counted twice. Copier PDFs and phone photos can be dropped in the box below.', 'scan'],
   review: ['Settle anything the scanner wasn\'t sure about.', 'Look at the picture, pick what you see, press Enter. Letters and numbers on the keyboard pick answers; Backspace leaves it blank.', 'review'],
-  results: ['Scores, question analysis and exports.', 'Pick a class to see who hasn\'t turned in a sheet. Email the CSV files (Aeries import, scores, question analysis, answers) or print result slips to hand back (IDs only, no names).', 'results'],
+  results: ['Scores, question analysis and exports.', 'Score bands, standards mastery (tag questions with a standard on the Assessments tab), question quality flags, trends, and combined results for common exams. Pick a class to see who hasn\'t turned in a sheet. Email the CSV files (Aeries import, scores, question analysis, answers) or print result slips to hand back (IDs only, no names).', 'results'],
   settings: ['Camera, reading sensitivity, rosters, backups and sync.', 'If marks are being missed, raise the sensitivity. If the camera isn\'t found, use Check again and the troubleshooting steps.', 'camera'] };
 function renderTip(v) { const t = TIPS[v], hid = (S && settings().tipsHidden) || {}; const box = $('#tipbar'); if (!t || hid[v]) { box.innerHTML = ''; return; }
   box.innerHTML = `<div class="tip"><div><b>${t[0]}</b> ${t[1]} <a data-guide="g-${t[2]}">Show me how</a></div><button class="x" data-tipx="${v}" aria-label="Hide this tip">Hide tip</button></div>`; }
@@ -89,7 +89,7 @@ function renderEdit() {
   <div class="row between" style="margin-bottom:14px">
     <div class="row"><label class="f">Assessment<select id="a-pick" style="min-width:260px">${opts(S.cur)}</select></label>
       <div class="row" style="align-self:flex-end"><button class="btn dark" id="a-new">New</button><select id="a-tpl" aria-label="New from template" style="max-width:200px"><option value="">New from template…</option>${S.templates.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div></div>
-    <div class="row" style="align-self:flex-end"><button class="btn small" id="a-undo" ${UNDO.length ? '' : 'disabled'}>Undo</button><button class="btn small" id="a-dup">Duplicate</button><button class="btn small" id="a-savetpl">Save as template</button><button class="btn small" id="a-del">Delete</button><button class="btn small" id="a-share" title="Email a copy of this assessment and its key to a colleague">Share a copy</button><button class="btn small" id="a-import" title="Add an assessment a colleague sent you">Import shared</button></div>
+    <div class="row" style="align-self:flex-end"><button class="btn small" id="a-undo" ${UNDO.length ? '' : 'disabled'}>Undo</button><button class="btn small" id="a-dup">Duplicate</button><button class="btn small" id="a-savetpl">Save as template</button><button class="btn small" id="a-del">Delete</button><button class="btn small" id="a-share" title="Email a copy of this assessment and its key to a colleague">Share a copy</button><button class="btn small" id="a-common" title="Colleagues print the same sheet code, so everyone's results can be combined on the Results tab">Share as common exam</button><button class="btn small" id="a-import" title="Add an assessment a colleague sent you">Import shared</button></div>
   </div>
   <div id="a-conf"></div>
   <div class="split">
@@ -102,6 +102,8 @@ function renderEdit() {
     </div>
     <div class="panel"><h3>Sheet options</h3>
       ${a.items.some(it => it.t === 'P') ? `<label class="f" style="margin-bottom:12px">Short-answer questions<select id="e-sa"${lk ? ' disabled' : ''}><option value="sheet"${a.saMode !== 'screen' ? ' selected' : ''}>Fill in the point bubbles on each sheet before scanning</option><option value="screen"${a.saMode === 'screen' ? ' selected' : ''}>Scan first, then enter points on screen (Review tab)</option></select></label>` : ''}
+      <div class="row" style="margin-bottom:12px;align-items:flex-end"><label class="f">Sheet language<select id="e-lang"><option value="">English</option><option value="es"${a.lang === 'es' ? ' selected' : ''}>Español (student sheets)</option></select></label>
+        <label class="chk" title="${a.items.length > 30 ? 'Large print holds up to 30 questions' : 'Bigger bubbles and numbers, two columns'}"><input type="checkbox" id="e-large"${a.large && a.items.length <= 30 ? ' checked' : ''}${lk || a.items.length > 30 ? ' disabled' : ''}> Large print (up to 30 questions)</label></div>
       <label class="f">Versions<select id="e-ver"${lk ? ' disabled' : ''}><option value="">One version</option><option value="AB"${a.vB ? ' selected' : ''}>Versions A and B (same questions, different order)</option></select></label>
       ${a.vB ? `<div class="row" style="margin-top:8px"><select id="e-vscope"${lk ? ' disabled' : ''} aria-label="How to shuffle"><option value="sec"${a.vScope !== 'all' ? ' selected' : ''}>Shuffle within each section</option><option value="all"${a.vScope === 'all' ? ' selected' : ''}>Shuffle all questions</option></select><button class="btn small" id="e-reshuffle"${lk ? ' disabled' : ''}>Reshuffle B</button></div>
       <p class="note">Version B prints the same questions in a new order with its own key. The instructor key PDF lists the B order so you can rearrange your test document to match. Scores and analysis always use version A numbering.</p>` : ''}
@@ -116,9 +118,15 @@ function renderEdit() {
         <label class="f">Type for new questions<select id="e-addtype">${Object.entries(SS.TYPES).map(([k, t]) => `<option value="${k}"${k === (a.items[a.items.length - 1] || {}).t ? ' selected' : ''}>${t.l}</option>`).join('')}</select></label>
         <span style="flex:1"></span><button class="btn small" id="e-setall">Make every question this type</button></div><div id="e-countconf"></div>`}
       <div class="row" style="margin:6px 0 10px"><input type="text" id="e-key" placeholder="Type or paste the key: BDACA TFTF AC…  or  BDACABDC" style="flex:1 1 280px"><button class="btn small" id="e-keygo">Fill key</button></div>
-      <div class="scroll"><table class="q"><thead><tr><th></th><th>#</th><th>Section</th><th>Type</th><th>Choices</th><th>Answer</th><th class="num">Points</th><th class="num">Weight</th><th></th></tr></thead><tbody id="qrows">${a.items.map((it, i) => qRow(a, it, i, lk)).join('')}</tbody></table></div>
+      <div class="scroll"><table class="q"><thead><tr><th></th><th>#</th><th>Section</th><th title="Standard or skill (optional). Used for the mastery report on the Results tab.">Standard</th><th>Type</th><th>Choices</th><th>Answer</th><th class="num">Points</th><th class="num">Weight</th><th></th></tr></thead><tbody id="qrows">${a.items.map((it, i) => qRow(a, it, i, lk)).join('')}</tbody></table></div>
       ${a.items.length ? '' : '<div class="empty"><b>No questions yet</b>Add questions above.</div>'}
     </div>
+    <details class="panel" id="bank"${BANK.open ? ' open' : ''}><summary><b>Question bank</b> <span class="pill">${(S.bank || []).length} saved</span></summary>
+      <p class="note">Save questions with their answer, points, partial credit, notes and standard, then add them to any assessment.</p>
+      <div class="row"><button class="btn small" id="b-saveall"${a.items.length ? '' : ' disabled'}>Save all ${a.items.length} questions to the bank</button><input type="text" id="b-filter" placeholder="Filter by standard, assessment or note" value="${esc(BANK.f)}" style="flex:1 1 200px" aria-label="Filter the question bank"></div>
+      <div class="scroll" style="max-height:300px;overflow:auto;margin-top:8px"><table><thead><tr><th></th><th>Question</th><th>Standard</th><th>Type</th><th>Answer</th><th class="num">Points</th></tr></thead><tbody id="b-rows">${bankRows()}</tbody></table></div>
+      <div class="row" style="margin-top:8px"><button class="btn small primary" id="b-add"${lk ? ' disabled title="This assessment has scanned sheets, so questions can\'t be added"' : ''}>Add selected to this assessment</button><button class="btn small" id="b-del">Remove selected from the bank</button></div>
+    </details>
    </div>
    <div class="preview">
      <div class="row between" style="margin-bottom:10px"><div class="seg" role="group" aria-label="Preview"><button data-pv="A" aria-pressed="${PV === 'A'}">Student sheet${a.vB ? ' A' : ''}</button>${a.vB ? `<button data-pv="B" aria-pressed="${PV === 'B'}">Sheet B</button>` : ''}<button data-pv="key" aria-pressed="${PV === 'key'}">Instructor key</button></div>
@@ -130,6 +138,11 @@ function renderEdit() {
   </div>`;
   renderPreview();
 }
+// Question bank: saved questions (answer, points, standard...) that can be added to any assessment.
+const BANK = { open: false, f: '' };
+function bankRows() { const f = BANK.f.trim().toLowerCase(), list = (S.bank || []).filter(b => !f || [b.label, b.std, b.note].join(' ').toLowerCase().includes(f)).sort((x, y) => (x.std || '~').localeCompare(y.std || '~', undefined, { numeric: true }) || x.label.localeCompare(y.label, undefined, { numeric: true }));
+  return list.map(b => `<tr><td><input type="checkbox" class="bpick" data-b="${b.id}" aria-label="Select ${esc(b.label)}"></td><td>${esc(b.label)}${b.note ? `<div class="note" style="margin:0">${esc(b.note.slice(0, 80))}</div>` : ''}</td><td>${esc(b.std || '')}</td><td>${SS.TYPES[b.t].short}</td><td>${b.t === 'P' ? '0–' + (b.n - 1) : esc(SS.keyLabel(b))}</td><td class="num">${SS.itemPoints(b)}</td></tr>`).join('') || `<tr><td colspan="6" class="note">${(S.bank || []).length ? 'Nothing matches the filter.' : 'No saved questions yet.'}</td></tr>`; }
+const ITEM_KEYS = ['t', 'n', 'key', 'pts', 'w', 'partial', 'pc', 'note', 'std'];
 function qRow(a, it, i, lk) {
   const Lo = SS.L(a), mx = SS.maxChoices(it.t, Lo), T = SS.TYPES[it.t], dis = lk ? ' disabled' : '';
   const choiceOpts = it.t === 'T' ? '<option>2</option>' : Array.from({ length: mx - T.min + 1 }, (_, j) => T.min + j).map(v => `<option value="${v}"${v === it.n ? ' selected' : ''}>${it.t === 'P' ? '0–' + (v - 1) + ' pts' : v}</option>`).join('');
@@ -137,6 +150,7 @@ function qRow(a, it, i, lk) {
   const open = DET.has(it.id);
   let row = `<tr data-i="${i}"${lk ? '' : ' draggable="true"'}><td class="h" title="${lk ? '' : 'Drag to reorder'}">${lk ? '' : '⠿'}</td><td><b>${i + 1}</b></td>
    <td><select class="sec" aria-label="Section"><option value="">None</option>${(a.sections || []).map(s => `<option value="${s.id}"${s.id === it.sec ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></td>
+   <td><input class="std" type="text" maxlength="24" value="${esc(it.std || '')}" placeholder="e.g. RL.8.1" aria-label="Standard for question ${i + 1}" style="width:96px"></td>
    <td><select class="t"${dis} aria-label="Type">${Object.entries(SS.TYPES).map(([k, t]) => `<option value="${k}"${k === it.t ? ' selected' : ''}>${t.short}</option>`).join('')}</select></td>
    <td><select class="n"${dis || (it.t === 'T' ? ' disabled' : '')} aria-label="Choices">${choiceOpts}</select></td>
    <td>${ans}</td>
@@ -147,7 +161,7 @@ function qRow(a, it, i, lk) {
     let pc = '';
     if (it.t === 'S') pc = `<label class="chk"><input type="checkbox" class="partial"${it.partial ? ' checked' : ''}> Partial credit: each correct pick earns its share, each wrong pick subtracts one share</label>`;
     else if (it.t !== 'P') pc = `<div class="pc"><span style="font-weight:600;font-size:13px">Partial credit for other answers (%):</span>${SS.labels(it).map((L, k) => (it.key || []).includes(k) ? '' : `<label>${L}<input type="number" class="pcv" data-k="${k}" min="0" max="100" step="5" value="${(it.pc || {})[k] || ''}" placeholder="0"></label>`).join('')}</div>`;
-    row += `<tr class="det" data-i="${i}"><td></td><td colspan="8">${pc}<label class="f" style="margin-top:8px">Explanation or grading notes (instructor key only)<textarea class="note" maxlength="600">${esc(it.note || '')}</textarea></label></td></tr>`;
+    row += `<tr class="det" data-i="${i}"><td></td><td colspan="9">${pc}<label class="f" style="margin-top:8px">Explanation or grading notes (instructor key only)<textarea class="note" maxlength="600">${esc(it.note || '')}</textarea></label></td></tr>`;
   }
   return row;
 }
@@ -161,6 +175,7 @@ function clampLayout(a) {
 }
 const V = $('#v-edit');
 V.addEventListener('input', e => { const a = getA(S.cur), t = e.target;
+  if (t.id === 'b-filter') { BANK.f = t.value; $('#b-rows').innerHTML = bankRows(); return; }
   if (t.id === 'e-name') { a.name = t.value || 'Untitled'; touch(a); renderPreview(); const o = $('#a-pick').selectedOptions[0]; if (o) o.textContent = `${a.name} (${a.id})`; return; }
   if (t.id === 'e-instr') { a.instructions = t.value; touch(a); renderPreview(); return; }
   if (t.dataset.sec) { const s = a.sections.find(x => x.id === t.dataset.sec); s.name = t.value; touch(a); renderPreview(); return; }
@@ -168,6 +183,7 @@ V.addEventListener('input', e => { const a = getA(S.cur), t = e.target;
   if (t.classList.contains('pts')) { it.pts = Math.max(0, +t.value || 0); touch(a); }
   if (t.classList.contains('w')) { it.w = Math.max(0, +t.value); touch(a); }
   if (t.classList.contains('note')) { it.note = t.value; touch(a); }
+  if (t.classList.contains('std')) { it.std = t.value.trim().slice(0, 24); touch(a); }
   if (t.classList.contains('pcv')) { it.pc = it.pc || {}; const v = Math.max(0, Math.min(100, +t.value || 0)); if (v) it.pc[t.dataset.k] = v; else delete it.pc[t.dataset.k]; touch(a); }
 });
 V.addEventListener('change', e => { const a = getA(S.cur), t = e.target;
@@ -176,6 +192,8 @@ V.addEventListener('change', e => { const a = getA(S.cur), t = e.target;
   if (t.id === 'a-copies') { settings().copies = Math.max(1, Math.min(200, +t.value || 1)); save(); return; }
   if (t.id === 'a-pver') { settings().printVer = t.value; save(); return; }
   if (t.id === 'e-sa') { snapshot(a); a.saMode = t.value; touch(a); renderPreview(); return; }
+  if (t.id === 'e-lang') { if (t.value) a.lang = t.value; else delete a.lang; touch(a); renderPreview(); return; }
+  if (t.id === 'e-large') { snapshot(a); if (t.checked) a.large = true; else delete a.large; clampLayout(a); touch(a); renderEdit(); return; }
   if (t.id === 'e-ver') { snapshot(a); if (t.value) { a.vScope = a.vScope || 'sec'; a.vB = SS.shuffleOrder(a, a.vScope); PV = 'B'; } else { delete a.vB; PV = 'A'; } touch(a); renderEdit(); return; }
   if (t.id === 'e-vscope') { snapshot(a); a.vScope = t.value; a.vB = SS.shuffleOrder(a, a.vScope); touch(a); renderEdit(); return; }
   if (t.classList.contains('partial')) { const i = +t.closest('tr').dataset.i; snapshot(a); a.items[i].partial = t.checked; touch(a); return; }
@@ -204,6 +222,7 @@ V.addEventListener('click', async e => { const a = getA(S.cur), t = e.target.clo
     case 'a-new': { const c = { id: uid(), name: 'New assessment', instructions: '', sections: [], items: Array.from({ length: 20 }, () => newItem()), created: now(), updated: now() }; S.assessments.push(c); S.cur = c.id; UNDO = []; save(); renderEdit(); $('#e-name').select(); break; }
     case 'a-undo': undo(); break;
     case 'a-share': if (window.ACCT) ACCT.shareCopy(a); break;
+    case 'a-common': if (window.ACCT) { a.common = true; touch(a); ACCT.shareCopy(a, { common: true }); } break;
     case 'a-import': if (window.ACCT) ACCT.importCopy(); break;
     case 'a-dup': { const c = JSON.parse(JSON.stringify(a)); c.id = uid(); c.name = (a.name + ' (copy)').slice(0, 56); c.created = c.updated = now(); c.items.forEach(it => it.id = uid(5)); S.assessments.push(c); S.cur = c.id; save(); renderEdit(); toast('Duplicated. The copy has its own sheet code.'); break; }
     case 'a-savetpl': { const c = JSON.parse(JSON.stringify(a)); c.id = 'T' + uid(5); c.updated = now(); const ex = S.templates.findIndex(x => x.name === a.name); if (ex >= 0) S.templates[ex] = c; else S.templates.push(c); save(); renderEdit(); toast(`Saved "${a.name}" as a template`); break; }
@@ -228,6 +247,16 @@ V.addEventListener('click', async e => { const a = getA(S.cur), t = e.target.clo
         const ks = [...new Set(chars.map(c => lab.indexOf(c)))]; if (!ks.length || ks.some(k => k < 0)) { bad++; continue; } it.key = ks.sort((x, y) => x - y); n++; }
       touch(a); renderEdit(); toast(bad ? `Filled ${n}; ${bad} entr${bad > 1 ? 'ies' : 'y'} didn't fit that question's choices` : `Key filled for ${n} questions (short-answer items skipped)`); break; }
     case 'e-regrade': regrade(a); break;
+    case 'b-saveall': { S.bank = S.bank || []; let added = 0, upd = 0;
+      a.items.forEach((it, i) => { const src = a.id + ':' + it.id, b = S.bank.find(x => x.src === src), e = JSON.parse(JSON.stringify(Object.fromEntries(ITEM_KEYS.map(k => [k, it[k]]))));
+        Object.assign(e, { src, label: `${a.name} #${i + 1}`, updated: now() }); if (b) { Object.assign(b, e); upd++; } else { S.bank.push(Object.assign({ id: 'B' + uid(6) }, e)); added++; } });
+      BANK.open = true; save(); renderEdit(); toast(`${added} question${added === 1 ? '' : 's'} added to the bank${upd ? `, ${upd} updated` : ''}`); break; }
+    case 'b-add': { const ids = [...V.querySelectorAll('.bpick:checked')].map(c => c.dataset.b); if (!ids.length) { toast('Tick the questions to add'); break; }
+      if (a.items.length + ids.length > 100) { toast('An assessment holds at most 100 questions'); break; } snapshot(a);
+      ids.forEach(id => { const b = S.bank.find(x => x.id === id); if (b) a.items.push(Object.assign(newItem(b.t, b.n), JSON.parse(JSON.stringify(Object.fromEntries(ITEM_KEYS.map(k => [k, b[k]])))), { id: uid(5), sec: '' })); });
+      clampLayout(a); touch(a); renderEdit(); toast(`Added ${ids.length} question${ids.length === 1 ? '' : 's'} at the end`); break; }
+    case 'b-del': { const ids = new Set([...V.querySelectorAll('.bpick:checked')].map(c => c.dataset.b)); if (!ids.size) { toast('Tick the questions to remove'); break; }
+      ids.forEach(id => { S.deleted.b = S.deleted.b || {}; S.deleted.b[id] = now(); }); S.bank = S.bank.filter(b => !ids.has(b.id)); save(); renderEdit(); toast(`Removed ${ids.size} from the bank`); break; }
     case 'e-reshuffle': snapshot(a); a.vB = SS.shuffleOrder(a, a.vScope); touch(a); PV = 'B'; renderEdit(); toast('Version B reshuffled'); break;
     case 'p-print': { const ok = await api.print(SS.studentDoc(a, settings().copies || 1, printVer(a))); if (ok && !WEB) toast('Sent to the printer'); break; }
     case 'p-pdf': { const f = await api.savePDF(SS.studentDoc(a, settings().copies || 1, printVer(a)), `${fname(a)} - student sheets.pdf`); if (f) toast(WEB ? PDFHINT : 'Student PDF saved'); break; }
@@ -235,6 +264,7 @@ V.addEventListener('click', async e => { const a = getA(S.cur), t = e.target.clo
     case 'p-keyprint': await api.print(SS.instructorDoc(a)); break;
   }
 });
+V.addEventListener('toggle', e => { if (e.target.id === 'bank') BANK.open = e.target.open; }, true);
 V.addEventListener('click', e => { const t = e.target.closest('[data-secdel]'); if (!t) return; const a = getA(S.cur); snapshot(a); a.sections = a.sections.filter(s => s.id !== t.dataset.secdel); a.items.forEach(it => { if (it.sec === t.dataset.secdel) it.sec = ''; }); touch(a); renderEdit(); });
 function refreshEditHeader() { const a = getA(S.cur); const noKey = a.items.filter(it => it.t !== 'P' && !(it.key || []).length).length; const w = V.querySelector('p.warnline'); if (!noKey && w) w.remove(); else if (noKey && w) w.textContent = `${noKey} question${noKey > 1 ? 's have' : ' has'} no answer yet and won't be scored.`; }
 // drag to reorder
@@ -480,7 +510,19 @@ async function handleFiles(files) { if (!files.length) return; const pr = $('#pr
     catch (e) { api.log('error', 'read page ' + (e.stack || e)); toast(`Could not read ${pg.name}`); }
     done++; bar.style.width = (100 * done / pages.length) + '%'; setStatus(`Reading ${done} of ${pages.length}…`, '', ''); await new Promise(r => setTimeout(r, 0)); }
   setStatus(`${pages.length} page${pages.length === 1 ? '' : 's'} read`, ok && !rv ? 'ok' : rv ? 'bad' : '', `${ok} scored, ${rv} sent to Review.` + (skip ? ` ${skip} skipped (not an answer sheet, or a repeat).` : '')); setTimeout(() => { pr.hidden = true; bar.style.width = 0; }, 1200); }
-function renderLog() { $('#t-ok').textContent = tally.ok; $('#t-rv').textContent = tally.rv; $('#t-x').textContent = tally.x; $('#log-empty').hidden = LOG.length > 0;
+// Class-set progress: how many of a class list have a score for the assessment being scanned.
+function renderClassSet() { const box = $('#classset'); if (!box) return; const rs = S.rosters || []; if (!rs.length) { box.innerHTML = ''; return; }
+  const last = LOG.find(sh => sh.assign && getA(sh.assign)), a = getA(last ? last.assign : S.cur), ro = rs.find(r => r.id === settings().scanRoster);
+  const R = resultsOf(a), have = ro ? ro.ids.filter(id => R[id]) : [], miss = ro ? ro.ids.filter(id => !R[id]).sort() : [];
+  box.innerHTML = `<label class="f" style="flex-direction:row;align-items:center;gap:8px">Class set <select id="cs-pick" aria-label="Class to track"><option value="">Choose a class…</option>${rs.map(r => `<option value="${r.id}"${ro && r.id === ro.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
+    ${ro ? `<div style="margin-top:6px"><b>${have.length} of ${ro.ids.length}</b> scanned for ${esc(a.name)}</div><div class="bar" style="margin:4px 0"><i style="width:${ro.ids.length ? 100 * have.length / ro.ids.length : 0}%"></i></div>${miss.length ? `<details><summary class="note">${miss.length} missing</summary><div class="note">${miss.map(esc).join(', ')}</div></details>` : '<span class="note">Everyone is in.</span>'}` : ''}`; }
+$('#classset').addEventListener('change', e => { if (e.target.id === 'cs-pick') { settings().scanRoster = e.target.value; save(); renderClassSet(); } });
+// Copier folder (desktop): new PDFs and images in the folder are read automatically, then moved to "Read by Sheet Scanner".
+let watchChain = Promise.resolve();
+function watchNote() { const n = $('#watchnote'); if (!n) return; const d = settings().watchDir; n.hidden = !d || !api.watchStart; if (d) n.textContent = `Also reading new scans from ${d}`; }
+if (api.onWatchFile) api.onWatchFile(f => { watchChain = watchChain.then(async () => { const type = /\.pdf$/i.test(f.name) ? 'application/pdf' : /\.png$/i.test(f.name) ? 'image/png' : 'image/jpeg';
+  try { await handleFiles([new File([f.data], f.name, { type })]); await api.watchDone(f.name); } catch (e) { api.log('error', 'watch ' + e); } }); });
+function renderLog() { renderClassSet(); $('#t-ok').textContent = tally.ok; $('#t-rv').textContent = tally.rv; $('#t-x').textContent = tally.x; $('#log-empty').hidden = LOG.length > 0;
   $('#log').innerHTML = LOG.slice(0, 200).map(sh => { const a = getA(sh.assign); const st = sh.discarded || sh.rejected ? 'x' : sh.done ? '' : 'rv';
     const right = sh.notSheet ? 'Not an answer sheet' : sh.rejected ? (sh.dupSame ? 'Already scanned' : 'Repeat, not counted') : sh.discarded ? 'Discarded' : sh.done ? `${sh.score.s} / ${sh.score.p}` : `<button class="btn small" data-go="1">Review</button>`;
     return `<li><span class="dot ${st}"></span><div><b>${sh.id ? 'ID ' + esc(sh.id) : 'Sheet ' + sh.n}</b><small>${esc(a ? a.name : 'Assessment unknown')} · ${esc(sh.src)}</small></div><span class="sc">${right}</span></li>`; }).join(''); }
@@ -574,7 +616,7 @@ function renderHome() {
   const recent = S.assessments.slice().sort((x, y) => (y.updated || 0) - (x.updated || 0)).slice(0, 5);
   $('#v-home').innerHTML = `
   <div class="hero"><div style="position:relative;z-index:1"><h2>${hello}.</h2><p>Make a bubble-sheet assessment, print it, scan the class set under your document camera, and get scores and question analysis. Student IDs only, no names.</p>
-    <div class="row"><button class="btn gold" data-go-view="edit">Make or open an assessment</button><button class="btn" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.5)" data-go-view="scan">Start scanning</button></div></div>
+    <div class="row"><button class="btn gold" data-go-view="edit">Make or open an assessment</button><button class="btn" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.5)" data-go-view="scan">Start scanning</button><button class="btn" id="try-sample" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.5)" title="See a full scan without printing anything">Try a sample scan</button></div></div>
     <div class="gl"><div><span>Sheets scored this week</span><b>${thisWeek}</b></div><div><span>Assessments</span><b>${S.assessments.length}</b></div><div><span>Waiting for you</span><b>${Q.length + sa}</b></div></div></div>
   <div class="steps">
     ${[['make', 'edit', 'Make', 'Name it, set the number of questions, mark the right answers.'], ['print', 'edit', 'Print', 'Print a class set. Students bubble their 6-digit ID and answers.'], ['scan', 'scan', 'Scan', 'Slide sheets under the camera, or drop in a copier PDF.'], ['results', 'results', 'Results', 'Scores, question analysis, gradebook file and result slips.']]
@@ -588,7 +630,17 @@ function renderHome() {
       <h3 style="margin-top:20px">For the best scans</h3><ul style="margin:0;padding-left:20px;line-height:1.6"><li>Keep all four black corner squares in view.</li><li>Let go of the sheet and wait for the beep; don't scan while it's moving.</li><li>Light from above, no shadow from the camera or your hand.</li><li>Dark pencil or any pen. Fill bubbles completely.</li></ul></div>
   </div>`;
 }
-$('#v-home').addEventListener('click', async e => { if (e.target.id === 'tour-go') startTour(); if (e.target.id === 'qs-go') { const f = await api.savePDF(window.GUIDE.quickStartDoc(), 'Sheet Scanner quick start.pdf'); if (f) toast(WEB ? PDFHINT : 'Quick start saved'); } });
+// Try without printing: draw the sample quiz's sheet filled in by a pretend student (ID 246810, one wrong answer) and read it.
+async function trySample() { let a = S.assessments.find(x => x.sample) || S.assessments.find(x => /^Sample quiz/.test(x.name)); if (!a) { a = sample(); S.assessments.push(a); }
+  a.sample = true; const Lo = SS.L(a), px = 4, img = new Image(), url = URL.createObjectURL(new Blob([SS.sheetSVG(SS.versionView(a, 'A'))], { type: 'image/svg+xml' }));
+  img.src = url; await img.decode(); const c = document.createElement('canvas'); c.width = Math.round(SS.PW * px); c.height = Math.round(SS.PH * px); const x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); x.fillStyle = '#333';
+  const dot = ([cx, cy], r) => { x.beginPath(); x.arc(cx * px, cy * px, r * px, 0, 7); x.fill(); };
+  '246810'.split('').forEach((d, col) => dot(SS.idb(col, +d), SS.ID.r * .9));
+  a.items.forEach((it, i) => { const pick = it.t === 'P' ? [it.n - 2] : i === 3 ? [((it.key[0] || 0) + 1) % it.n] : (it.key || []); pick.forEach(k => dot(SS.bub(Lo, i, k), Lo.r * .9)); });
+  delete resultsOf(a)['246810']; save(); show('scan'); const sh = processImage(x.getImageData(0, 0, c.width, c.height), 'Sample sheet (practice)');
+  toast(sh.done ? `The sample sheet scored ${sh.score.s} / ${sh.score.p}: see "Last sheet read". Its score is under "${a.name}" on the Results tab.` : 'The sample sheet is in Review: settle it there to see how Review works.', 9000); return sh; }
+$('#v-home').addEventListener('click', async e => { if (e.target.id === 'try-sample') { trySample(); return; } if (e.target.id === 'tour-go') startTour(); if (e.target.id === 'qs-go') { const f = await api.savePDF(window.GUIDE.quickStartDoc(), 'Sheet Scanner quick start.pdf'); if (f) toast(WEB ? PDFHINT : 'Quick start saved'); } });
 $('#v-home').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('step')) e.target.click(); });
 /* first-run tour */
 const TOUR = [['#brand', 'Welcome to Sheet Scanner', 'This short tour shows where everything is. Home always brings you back here.'],
@@ -609,41 +661,79 @@ function tourStep() { document.querySelectorAll('.tour-hi').forEach(x => x.class
 document.addEventListener('keydown', e => { if (TI >= 0 && e.key === 'Escape') endTour(); });
 
 /* ============ results ============ */
-let RROSTER = '';
+let RROSTER = '', RSCOPE = 'mine', TRID = '';
+const bandCuts = () => settings().bands || AN.DEFAULT_BANDS, mThr = () => settings().mastery || 70;
+const hasCommon = a => a.common || Object.keys((S.common || {})[a.id] || {}).length > 0;
 function renderResults() {
   const a = getA(S.cur), el = $('#v-results'); const R = resultsOf(a); let rows = Object.entries(R).sort((x, y) => x[0].localeCompare(y[0]));
   const ro = (S.rosters || []).find(r => r.id === RROSTER); if (ro) rows = rows.filter(([id]) => ro.ids.includes(id));
+  // Statistics use "analysis rows": this computer's scores, or every teacher's for a common exam (Combined).
+  const comb = hasCommon(a) ? AN.combined(S, a, settings().teacherName, S.rosters) : null, all = RSCOPE === 'all' && comb;
+  const arows = all ? comb.map(x => [x.id, x.r]) : rows;
   const missing = ro ? ro.ids.filter(id => !R[id]).sort() : [];
   const head = `<div class="row between" style="align-items:flex-end"><div><h2>${esc(a.name)}</h2><p class="sub" style="margin:0">Stored on this computer: student ID, score and bubbled answers. No names.</p></div>
    <div class="row"><label class="f">Assessment<select id="r-pick" style="min-width:240px">${opts(S.cur)}</select></label><label class="f">Class<select id="r-roster"><option value="">All IDs</option>${(S.rosters || []).map(r => `<option value="${r.id}"${r.id === RROSTER ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label></div></div>`;
   if (!rows.length && !missing.length) { el.innerHTML = head + `<div class="empty panel" style="margin-top:16px"><b>No scores yet</b>Print sheets from Assessments, then scan them on the Scan tab.</div>`; return; }
-  const pc = rows.map(([, r]) => r.p ? 100 * r.s / r.p : 0), mean = pc.length ? pc.reduce((s, v) => s + v, 0) / pc.length : 0, bins = Array(10).fill(0); pc.forEach(v => bins[Math.min(9, Math.floor(v / 10))]++); const mx = Math.max(1, ...bins);
+  const pc = arows.map(([, r]) => r.p ? 100 * r.s / r.p : 0), mean = pc.length ? pc.reduce((s, v) => s + v, 0) / pc.length : 0, bins = Array(10).fill(0); pc.forEach(v => bins[Math.min(9, Math.floor(v / 10))]++); const mx = Math.max(1, ...bins);
   const f = v => Math.round(v) + '%'; const med = pc.length ? [...pc].sort((x, y) => x - y)[Math.floor(pc.length / 2)] : 0;
   // item analysis
-  const withResp = rows.filter(([, r]) => r.resp);
-  const items = itemStats(a, withResp);
-  const secs = (a.sections || []).map(s => { let ss = 0, pp = 0; rows.forEach(([, r]) => { const b = r.sec && r.sec[s.id]; if (b) { ss += b.s; pp += b.p; } }); return { name: s.name, pct: pp ? 100 * ss / pp : null }; }).filter(s => s.pct !== null);
-  el.innerHTML = head + `<div class="stats"><div><b>${rows.length}</b><span>Sheets scored</span></div><div><b>${f(mean)}</b><span>Average</span></div><div><b>${f(med)}</b><span>Median</span></div><div><b>${pc.length ? f(Math.max(...pc)) : '–'}</b><span>Highest</span></div><div><b>${pc.length ? f(Math.min(...pc)) : '–'}</b><span>Lowest</span></div>${ro ? `<div><b>${missing.length}</b><span>Missing from ${esc(ro.name)}</span></div>` : ''}</div>
+  const withResp = arows.filter(([, r]) => r.resp);
+  const items = itemStats(a, withResp), Qa = AN.quality(a, withResp), mast = AN.mastery(a, withResp, mThr()), bnd = AN.bands(pc, bandCuts());
+  const secs = (a.sections || []).map(s => { let ss = 0, pp = 0; arows.forEach(([, r]) => { const b = r.sec && r.sec[s.id]; if (b) { ss += b.s; pp += b.p; } }); return { name: s.name, pct: pp ? 100 * ss / pp : null }; }).filter(s => s.pct !== null);
+  el.innerHTML = head + (all ? `<p class="lock" style="margin-top:12px">Showing every teacher's results combined (${arows.length} sheets). The score table, exports and slips below still list only your students.</p>` : '') + `<div class="stats"><div><b>${arows.length}</b><span>Sheets scored</span></div><div><b>${f(mean)}</b><span>Average</span></div><div><b>${f(med)}</b><span>Median</span></div><div><b>${pc.length ? f(Math.max(...pc)) : '–'}</b><span>Highest</span></div><div><b>${pc.length ? f(Math.min(...pc)) : '–'}</b><span>Lowest</span></div>${ro ? `<div><b>${missing.length}</b><span>Missing from ${esc(ro.name)}</span></div>` : ''}</div>
   <div class="panel export"><h3 style="margin:0">Email or save CSV files</h3><p class="note" style="margin-top:0">${ro ? `Only ${esc(ro.name)} is included.` : 'All IDs are included. Pick a class above to send one period.'}</p>
-      <div class="csvpick">${Object.entries(CSVS).map(([k, c]) => `<label class="chk" title="${esc(c.note)}"><input type="checkbox" data-csv="${k}"${(settings().csvPick || ['aeries', 'scores', 'items', 'answers']).includes(k) ? ' checked' : ''}> ${esc(c.name)}</label>`).join('')}</div>
+      <div class="csvpick">${Object.entries(CSVS).filter(([, c]) => !c.show || c.show(a)).map(([k, c]) => `<label class="chk" title="${esc(c.note)}"><input type="checkbox" data-csv="${k}"${(settings().csvPick || ['aeries', 'scores', 'items', 'answers']).includes(k) ? ' checked' : ''}> ${esc(c.name)}</label>`).join('')}</div>
       <label class="f" style="margin-top:8px">Send to (optional)<input type="email" id="r-mailto" placeholder="you@sbcusd.k12.ca.us" value="${esc(settings().mailTo || '')}" autocomplete="email"></label>
       <div class="row" style="margin-top:8px"><button class="btn primary" data-x="email">Email CSV files</button><button class="btn" data-x="savecsv">Save CSV files</button><button class="btn" data-x="copy">Copy for Google Sheets</button></div><p class="note" style="margin-bottom:0">${esc(CSVS.aeries.note)}</p></div>
   <div class="split even">
    <div>
     <div class="panel"><h3>Score distribution</h3><div class="hist">${bins.map(n => `<div class="${n === mx && n ? 'hi' : ''}" style="height:${100 * n / mx}%">${n ? `<span>${n}</span>` : ''}</div>`).join('')}</div><div class="hl">${bins.map((_, i) => `<span>${i * 10}${i === 9 ? '+' : ''}</span>`).join('')}</div>
       ${secs.length ? `<h3 style="margin-top:20px">By section</h3><table><tbody>${secs.map(s => `<tr><td>${esc(s.name)}</td><td style="width:50%"><div class="bar"><i class="${s.pct < 60 ? 'lo' : ''}" style="width:${s.pct}%"></i></div></td><td class="num">${f(s.pct)}</td></tr>`).join('')}</tbody></table>` : ''}
+      <div class="row between" style="margin-top:20px"><h3 style="margin:0">Score bands</h3><button class="btn small" data-x="bandedit">${BANDEDIT ? 'Done' : 'Edit bands'}</button></div>
+      ${BANDEDIT ? `<div id="r-bands">${bandCuts().map((b, i) => `<div class="row" style="margin:4px 0"><input type="text" class="bn-n" data-i="${i}" value="${esc(b.n)}" maxlength="20" aria-label="Band ${i + 1} name" style="flex:1"><label class="f" style="flex-direction:row;align-items:center;gap:6px">from <input type="number" class="bn-m" data-i="${i}" value="${b.m}" min="0" max="100" style="width:70px" aria-label="Band ${i + 1} lowest percent">%</label></div>`).join('')}<p class="note">Every score lands in the highest band it reaches.</p></div>` : ''}
+      <table><tbody>${bnd.map(b => `<tr><td>${esc(b.n)} <span class="note">(${b.m}%+)</span></td><td style="width:45%"><div class="bar"><i style="width:${pc.length ? 100 * b.count / pc.length : 0}%"></i></div></td><td class="num">${b.count}</td><td class="num">${pc.length ? f(100 * b.count / pc.length) : '–'}</td></tr>`).join('')}</tbody></table>
 
       <h3 style="margin-top:20px">Student result slips</h3><p class="note" style="margin-top:0">Three slips per page, ID only, numbered the way each student's version was printed.${ro ? ` Only ${esc(ro.name)} is included.` : ''}</p>
       <div class="row"><label class="chk"><input type="checkbox" id="r-slipans"${settings().slipAnswers ? ' checked' : ''}> Show the correct answer for missed questions</label></div>
       <div class="row" style="margin-top:8px"><button class="btn" data-x="slipspdf">Save slips PDF</button><button class="btn" data-x="slipsprint">Print slips</button></div>
 </div>
-    <div class="panel"><h3>Question analysis</h3><p class="note" style="margin-top:0">Share of credit earned per question. Questions under 60% are marked.</p><div class="scroll" style="max-height:420px;overflow:auto"><table><thead><tr><th>#</th><th>Type</th><th>Correct</th><th></th><th>Most common wrong answer</th></tr></thead><tbody>${items.map(x => `<tr><td><b>${x.i + 1}</b></td><td>${SS.TYPES[a.items[x.i].t].short}</td><td class="num">${x.pct === null ? '–' : f(x.pct)}</td><td style="width:30%">${x.pct === null ? '' : `<div class="bar"><i class="${x.pct < 60 ? 'lo' : ''}" style="width:${x.pct}%"></i></div>`}</td><td>${esc(x.wrong)}</td></tr>`).join('')}</tbody></table></div></div>
+    ${mast.length ? `<div class="panel" id="r-mastery"><div class="row between"><h3 style="margin:0">Standards mastery</h3><label class="f" style="flex-direction:row;align-items:center;gap:6px">Mastery at <input type="number" id="r-mthr" value="${mThr()}" min="1" max="100" style="width:64px">%</label></div>
+      <p class="note">Share of credit earned on the questions tagged with each standard (tag questions in the Standard column on the Assessments tab).</p>
+      <table><thead><tr><th>Standard</th><th>Questions</th><th></th><th class="num">Class</th><th>Below mastery</th></tr></thead><tbody>${mast.map(m => `<tr><td><b>${esc(m.std)}</b></td><td>${m.items.map(i => i + 1).join(', ')}</td><td style="width:28%">${m.pct == null ? '' : `<div class="bar"><i class="${m.pct < mThr() ? 'lo' : ''}" style="width:${m.pct}%"></i></div>`}</td><td class="num">${m.pct == null ? '–' : f(m.pct)}</td><td>${m.below.length ? `<details><summary>${m.below.length} student${m.below.length === 1 ? '' : 's'}</summary><div class="note" style="margin:4px 0">${m.below.map(esc).join(', ')}</div></details>` : '<span class="note">none</span>'}</td></tr>`).join('')}</tbody></table>
+      <div class="row" style="margin-top:8px"><button class="btn small" data-x="reteach">Print reteach groups</button></div></div>` : ''}
+    <div class="panel"><h3>Question analysis</h3><p class="note" style="margin-top:0">Share of credit earned per question (under 60% is marked), how well each question separates stronger and weaker students, and how many picked each choice (the key is bold).${Qa.alpha != null ? ` <b>Reliability (KR-20): ${Qa.alpha.toFixed(2)}</b>, ${AN.alphaWord(Qa.alpha)}.` : ` Discrimination and reliability appear once ${AN.MIN_N} or more sheets are scored.`}</p>
+      ${Qa.items.some(x => x.flags.length) ? `<p class="warnline" style="margin:4px 0 8px">${Qa.items.filter(x => x.flags.length).length} question${Qa.items.filter(x => x.flags.length).length === 1 ? '' : 's'} flagged. Check the key and wording before counting ${Qa.items.filter(x => x.flags.length).length === 1 ? 'it' : 'them'}.</p>` : ''}
+      <div class="scroll" style="max-height:460px;overflow:auto"><table><thead><tr><th>#</th><th>Type</th><th>Correct</th><th></th><th class="num" title="Correlation between this question and the rest of the test. Above 0.3 is good; below 0 means stronger students missed it more.">Discrim.</th><th>Picks</th><th>Flags</th></tr></thead><tbody>${items.map((x, i) => { const q = Qa.items[i]; return `<tr${q.flags.length ? ' class="flag"' : ''}><td><b>${x.i + 1}</b>${a.items[x.i].std ? `<div class="note" style="margin:0">${esc(a.items[x.i].std)}</div>` : ''}</td><td>${SS.TYPES[a.items[x.i].t].short}</td><td class="num">${x.pct === null ? '–' : f(x.pct)}</td><td style="width:18%">${x.pct === null ? '' : `<div class="bar"><i class="${x.pct < 60 ? 'lo' : ''}" style="width:${x.pct}%"></i></div>`}</td><td class="num">${q.disc == null ? '–' : q.disc.toFixed(2)}</td><td style="white-space:nowrap">${q.choices.map(c => c.key ? `<b>${c.label} ${c.count}</b>` : `${c.label} ${c.count}`).join(' · ')}${q.blank ? ` · blank ${q.blank}` : ''}</td><td class="note" style="margin:0">${q.flags.map(esc).join('; ')}</td></tr>`; }).join('')}</tbody></table></div></div>
+    ${commonPanel(a, comb)}
+    ${trendPanel(a, rows)}
    </div>
    <div class="panel"><div class="scroll"><table><thead><tr><th>Student ID</th><th class="num">Score</th><th class="num">Percent</th><th>Scans</th><th></th></tr></thead><tbody>${rows.map(([id, r]) => `<tr><td><b>${esc(id)}</b>${r.ver ? ` <span class="pill">${esc(r.ver)}</span>` : ''}${r.kh && r.kh !== keyHash(a) ? ' <span class="pill" title="Scored with an earlier key">old key</span>' : ''}${r.resp && SS.score(a, r.resp).pending ? ' <span class="pill" title="Short answers not scored yet">short answers pending</span>' : ''}</td><td class="num">${r.s} / ${r.p}</td><td class="num">${r.p ? Math.round(100 * r.s / r.p) : 0}%</td><td>${(r.history || []).length ? `<details><summary>${(r.history || []).length + 1}</summary>${r.history.map(h => `<div class="note" style="margin:2px 0">${h.s} / ${h.p} · ${new Date(h.t).toLocaleString()}${h.src ? ' · ' + esc(h.src) : ''}</div>`).join('')}</details>` : '1'}</td><td class="num"><button class="btn small" data-del="${esc(id)}">Remove</button></td></tr>`).join('')}
      ${missing.map(id => `<tr><td><b>${esc(id)}</b></td><td colspan="4"><span class="warnline">Not scanned yet</span></td></tr>`).join('')}</tbody></table></div>
      <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn small" data-x="clear">Clear all scores</button></div><div id="r-conf"></div></div>
   </div>`;
 }
+let BANDEDIT = false;
+const pctOf = r => r.p ? 100 * r.s / r.p : 0;
+function commonPanel(a, comb) { if (!comb) return '';
+  const imp = Object.entries((S.common || {})[a.id] || {}), byP = AN.groupStats(comb, x => x.teacher + (x.period ? ' · ' + x.period : '')), tot = AN.groupStats(comb, () => 'All')[0];
+  return `<div class="panel" id="r-common"><h3>Common exam</h3><p class="note" style="margin-top:0">Everyone prints this exam with the same code (${a.id}). Export your results and send the file to whoever combines them, or import the files colleagues send you. Only student IDs and scores are in the file.</p>
+    <div class="row" style="align-items:flex-end"><label class="f">Your name in combined reports<input type="text" id="r-tname" maxlength="40" value="${esc(settings().teacherName || '')}" placeholder="e.g. Ms. Rivera"></label><button class="btn small" data-x="cexport">Export my results</button><button class="btn small" data-x="cimport">Import colleagues' results</button></div>
+    <div class="seg" style="margin-top:10px" role="group" aria-label="Which results the statistics use"><button data-scope="mine" aria-pressed="${RSCOPE !== 'all'}">My results</button><button data-scope="all" aria-pressed="${RSCOPE === 'all'}">All teachers combined</button></div>
+    <table style="margin-top:10px"><thead><tr><th>Teacher · class</th><th class="num">Sheets</th><th class="num">Average</th><th class="num">Median</th></tr></thead><tbody>${byP.map(g => `<tr><td>${esc(g.k)}</td><td class="num">${g.n}</td><td class="num">${Math.round(g.mean)}%</td><td class="num">${Math.round(g.median)}%</td></tr>`).join('')}${tot ? `<tr><td><b>Everyone</b></td><td class="num"><b>${tot.n}</b></td><td class="num"><b>${Math.round(tot.mean)}%</b></td><td class="num"><b>${Math.round(tot.median)}%</b></td></tr>` : ''}</tbody></table>
+    ${imp.length ? `<p class="note">Imported: ${imp.map(([t, f]) => `${esc(t)} (${Object.keys(f.rows || {}).length} sheets, ${new Date(f.exported).toLocaleDateString()})${f.kh && f.kh !== keyHash(a) ? ' <span class="pill" title="Their answer key differs from yours; their scores use their key">different key</span>' : ''} <button class="btn small" data-cdel="${esc(t)}">Remove</button>`).join(' · ')}</p>` : '<p class="note">No colleagues\' results imported yet.</p>'}</div>`; }
+function trendPanel(a) {
+  const ro = (S.rosters || []).find(r => r.id === RROSTER), tr = TRID ? AN.idTrend(S, TRID) : [], st = AN.stdTrend(S, ro ? ro.ids : null).filter(x => x.pts.length > 1);
+  const per = (S.rosters || []).length ? AN.groupStats(Object.entries(resultsOf(a)).map(([id, r]) => ({ id, r, ro: ((S.rosters || []).find(x => x.ids.includes(id)) || {}).name || 'Not on a class list' })), x => x.ro) : [];
+  const bar = v => `<div class="bar"><i class="${v < 60 ? 'lo' : ''}" style="width:${v}%"></i></div>`;
+  return `<div class="panel" id="r-trends"><h3>Trends across tests</h3>
+    ${per.length > 1 ? `<h4 style="margin:8px 0 4px">This assessment by class</h4><table><tbody>${per.map(g => `<tr><td>${esc(g.k)}</td><td class="num">${g.n}</td><td style="width:40%">${bar(g.mean)}</td><td class="num">${Math.round(g.mean)}%</td></tr>`).join('')}</tbody></table>` : ''}
+    <h4 style="margin:12px 0 4px">One student across tests</h4><div class="row"><input type="text" id="r-trid" inputmode="numeric" maxlength="6" placeholder="Student ID" value="${esc(TRID)}" style="width:130px" aria-label="Student ID to look up"><button class="btn small" data-x="trgo">Show</button></div>
+    ${TRID ? (tr.length ? `<table style="margin-top:6px"><tbody>${tr.map(x => `<tr><td>${esc(x.a.name)}</td><td class="note">${new Date(x.t).toLocaleDateString()}</td><td style="width:35%">${bar(x.pct)}</td><td class="num">${Math.round(x.pct)}%</td></tr>`).join('')}</tbody></table>` : `<p class="note">No scores for ${esc(TRID)} yet.</p>`) : ''}
+    <h4 style="margin:12px 0 4px">Standards over time${ro ? ' (' + esc(ro.name) + ')' : ''}</h4>
+    ${st.length ? `<table><tbody>${st.map(x => `<tr><td><b>${esc(x.std)}</b></td><td>${x.pts.map(p => `<span class="pill" title="${esc(p.a.name)}">${Math.round(p.pct)}%</span>`).join(' → ')}</td></tr>`).join('')}</tbody></table>` : '<p class="note">A standard appears here once two or more scored assessments have questions tagged with it.</p>'}</div>`; }
+function reteachDoc(a, mast, ro) { return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(a.name)} reteach groups</title><style>body{font-family:Arial,Helvetica,sans-serif;margin:14mm;font-size:12pt}h1{font-size:16pt;margin:0 0 4px}h2{font-size:13pt;margin:16px 0 4px}p{margin:0 0 6px;color:#444}.ids{columns:4}</style></head><body>
+  <h1>${esc(a.name)}: reteach groups</h1><p>Students below ${mThr()}% on each standard${ro ? ' · ' + esc(ro.name) : ''}. Student IDs only.</p>
+  ${mast.filter(m => m.below.length).map(m => `<h2>${esc(m.std)} · class ${Math.round(m.pct)}% · questions ${m.items.map(i => i + 1).join(', ')} · ${m.below.length} student${m.below.length === 1 ? '' : 's'}</h2><div class="ids">${m.below.map(id => `<div>${esc(id)}</div>`).join('')}</div>`).join('') || '<p>Every student reached mastery on every standard.</p>'}</body></html>`; }
 function itemStats(a, withResp) { return a.items.map((it, i) => { let sum = 0, n = 0; const cnt = {}; withResp.forEach(([, r]) => { if (it.t === 'P' && r.resp[i] == null) return; const resp = r.resp[i] || []; const c = SS.credit(it, resp); if (c === null) return; sum += c; n++; const k = resp.join(','); cnt[k] = (cnt[k] || 0) + 1; });
     const lab = SS.labels(it); const wrong = Object.entries(cnt).filter(([k]) => k !== (it.key || []).join(',') && it.t !== 'P').sort((x, y) => y[1] - x[1])[0];
     return { i, n, pct: n ? 100 * sum / n : null, wrongAns: wrong ? (wrong[0] === '' ? 'blank' : wrong[0].split(',').map(k => lab[+k]).join('')) : '', wrongN: wrong ? wrong[1] : 0, wrong: wrong && wrong[0] !== '' ? wrong[0].split(',').map(k => lab[+k]).join('') + ` (${wrong[1]})` : wrong ? `blank (${wrong[1]})` : '' }; }); }
@@ -655,20 +745,46 @@ const ansText = (it, r) => r == null ? '' : it.t === 'P' ? String(r[0] ?? '') : 
 const CSVS = {
   aeries: { name: 'Aeries import', note: 'Two columns, Stu Id and Score. In Aeries: Gradebook > Scores by Assignment > Import Scores from File, map the columns, check "Include Header".',
     make: (a, rows) => csv([['Stu Id', 'Score'], ...rows.map(([id, r]) => [id, r.s])]) },
-  scores: { name: 'Scores', note: 'ID, score, points, percent, version and section scores.',
-    make: (a, rows) => csv([csvHead(a, '\u0001').split('\u0001'), ...rows.map(([id, r]) => [id, r.s, r.p, r.p ? Math.round(1000 * r.s / r.p) / 10 : 0, ...(a.vB ? [r.ver || ''] : []), ...(a.items.some(it => it.t === 'P') ? [r.resp && SS.score(a, r.resp).pending ? 'yes' : 'no'] : []), ...(a.sections || []).map(sc => r.sec && r.sec[sc.id] ? r.sec[sc.id].s : '')])]) },
+  scores: { name: 'Scores', note: 'ID, score, points, percent, version, section scores and score band.',
+    make: (a, rows) => csv([csvHead(a, '\u0001').split('\u0001'), ...rows.map(([id, r]) => [id, r.s, r.p, r.p ? Math.round(1000 * r.s / r.p) / 10 : 0, ...(a.vB ? [r.ver || ''] : []), ...(a.items.some(it => it.t === 'P') ? [r.resp && SS.score(a, r.resp).pending ? 'yes' : 'no'] : []), ...(a.sections || []).map(sc => r.sec && r.sec[sc.id] ? r.sec[sc.id].s : ''), AN.bandOf(pctOf(r), bandCuts())])]) },
   items: { name: 'Question analysis', note: 'Percent of credit earned on each question and the most common wrong answer.',
     make: (a, rows) => { const st = itemStats(a, rows.filter(([, r]) => r.resp)); return csv([['Question', 'Type', 'Section', 'Points', 'Correct answer', 'Students', 'Percent correct', 'Most common wrong answer', 'Students with that answer'],
       ...st.map(x => { const it = a.items[x.i], sec = (a.sections || []).find(z => z.id === it.sec); return [x.i + 1, SS.TYPES[it.t].short, sec ? sec.name : '', SS.itemPoints(it) * SS.weight(it), SS.keyLabel(it), x.n, x.pct == null ? '' : Math.round(x.pct * 10) / 10, x.wrongAns, x.wrongN || '']; })]); } },
+  standards: { name: 'Standards', note: 'Each student\'s percent on every standard tag.', show: a => AN.stdTags(a).size > 0,
+    make: (a, rows) => { const m = AN.mastery(a, rows, mThr()); return csv([['Student ID', ...m.map(x => x.std)], ...rows.filter(([, r]) => r.resp).map(([id]) => [id, ...m.map(x => { const v = x.per.find(p => p[0] === id); return v ? Math.round(v[1] * 10) / 10 : ''; })])]); } },
+  combined: { name: 'Common exam combined', note: 'Every teacher\'s scores for this common exam, with teacher and class.', show: a => hasCommon(a),
+    make: a => csv([['Teacher', 'Class', 'Student ID', 'Score', 'Points', 'Percent', 'Band'], ...AN.combined(S, a, settings().teacherName, S.rosters).map(x => [x.teacher, x.period, x.id, x.r.s, x.r.p, Math.round(pctOf(x.r) * 10) / 10, AN.bandOf(pctOf(x.r), bandCuts())])]) },
   answers: { name: 'Answers by question', note: 'Each student\'s bubbled answer for every question (numbered as on version A). Short answers show points given.',
     make: (a, rows) => csv([['Student ID', ...(a.vB ? ['Version'] : []), 'Score', 'Points', ...a.items.map((_, i) => 'Q' + (i + 1))], ['Answer key', ...(a.vB ? [''] : []), '', '', ...a.items.map(it => it.t === 'P' ? 'max ' + (it.n - 1) : SS.keyLabel(it))],
       ...rows.map(([id, r]) => [id, ...(a.vB ? [r.ver || ''] : []), r.s, r.p, ...a.items.map((it, i) => r.resp ? ansText(it, r.resp[i]) : '')])]) } };
-function exportFiles(a, keys) { const { ro, rows } = exportRows(a), tag = ro ? ' - ' + ro.name.replace(/[^\w\- ]+/g, '').trim() : ''; return keys.map(k => ({ name: `${fname(a)}${tag} - ${CSVS[k].name}.csv`, text: CSVS[k].make(a, rows) })); }
+function exportFiles(a, keys) { keys = keys.filter(k => CSVS[k] && (!CSVS[k].show || CSVS[k].show(a))); const { ro, rows } = exportRows(a), tag = ro ? ' - ' + ro.name.replace(/[^\w\- ]+/g, '').trim() : ''; return keys.map(k => ({ name: `${fname(a)}${tag} - ${CSVS[k].name}.csv`, text: CSVS[k].make(a, rows) })); }
 const RV = $('#v-results');
+RV.addEventListener('change', e => { const t = e.target;
+  if (t.id === 'r-mthr') { settings().mastery = Math.max(1, Math.min(100, +t.value || 70)); save(); renderResults(); return; }
+  if (t.id === 'r-tname') { settings().teacherName = t.value.trim().slice(0, 40); save(); renderResults(); return; }
+  if (t.classList.contains('bn-n') || t.classList.contains('bn-m')) { const b = JSON.parse(JSON.stringify(bandCuts())), i = +t.dataset.i; if (t.classList.contains('bn-n')) b[i].n = t.value.trim() || b[i].n; else b[i].m = Math.max(0, Math.min(100, +t.value || 0)); settings().bands = b; save(); renderResults(); return; } });
+RV.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'r-trid') { TRID = e.target.value.trim(); renderResults(); } });
 RV.addEventListener('change', e => { if (e.target.dataset.csv) { settings().csvPick = [...RV.querySelectorAll('[data-csv]')].filter(x => x.checked).map(x => x.dataset.csv); save(); } if (e.target.id === 'r-mailto') { settings().mailTo = e.target.value.trim(); save(); } if (e.target.id === 'r-slipans') { settings().slipAnswers = e.target.checked; save(); } if (e.target.id === 'r-pick') { S.cur = e.target.value; save(); renderResults(); } if (e.target.id === 'r-roster') { RROSTER = e.target.value; renderResults(); } });
-function tableRows(a, sep) { const R = resultsOf(a); return Object.entries(R).sort((x, y) => x[0].localeCompare(y[0])).map(([id, r]) => [id, r.s, r.p, r.p ? Math.round(1000 * r.s / r.p) / 10 : 0, ...(a.vB ? [r.ver || ''] : []), ...(a.items.some(it => it.t === 'P') ? [r.resp && SS.score(a, r.resp).pending ? 'yes' : 'no'] : []), ...(a.sections || []).map(s => r.sec && r.sec[s.id] ? r.sec[s.id].s : '')].join(sep)); }
-const csvHead = (a, sep) => ['Student ID', 'Score', 'Points Possible', 'Percent', ...(a.vB ? ['Version'] : []), ...(a.items.some(it => it.t === 'P') ? ['Short answers pending'] : []), ...(a.sections || []).map(s => s.name.replace(/[,\t]/g, ' '))].join(sep);
+function tableRows(a, sep) { const R = resultsOf(a); return Object.entries(R).sort((x, y) => x[0].localeCompare(y[0])).map(([id, r]) => [id, r.s, r.p, r.p ? Math.round(1000 * r.s / r.p) / 10 : 0, ...(a.vB ? [r.ver || ''] : []), ...(a.items.some(it => it.t === 'P') ? [r.resp && SS.score(a, r.resp).pending ? 'yes' : 'no'] : []), ...(a.sections || []).map(s => r.sec && r.sec[s.id] ? r.sec[s.id].s : ''), AN.bandOf(pctOf(r), bandCuts())].join(sep)); }
+const csvHead = (a, sep) => ['Student ID', 'Score', 'Points Possible', 'Percent', ...(a.vB ? ['Version'] : []), ...(a.items.some(it => it.t === 'P') ? ['Short answers pending'] : []), ...(a.sections || []).map(s => s.name.replace(/[,\t]/g, ' ')), 'Band'].join(sep);
 RV.addEventListener('click', async e => { const a = getA(S.cur), t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.scope) { RSCOPE = t.dataset.scope; renderResults(); return; }
+  if (t.dataset.cdel) { delete (S.common[a.id] || {})[t.dataset.cdel]; save(); renderResults(); toast(`Removed ${t.dataset.cdel}'s results`); return; }
+  switch (t.dataset.x) {
+    case 'bandedit': BANDEDIT = !BANDEDIT; renderResults(); return;
+    case 'trgo': TRID = ($('#r-trid').value || '').trim(); renderResults(); return;
+    case 'reteach': { const { ro, rows } = exportRows(a), m = AN.mastery(a, rows, mThr()); await api.print(reteachDoc(a, m, ro)); return; }
+    case 'cexport': { const me = settings().teacherName; if (!me) { toast('Type your name first, so colleagues can tell the files apart'); $('#r-tname').focus(); return; }
+      const R = resultsOf(a), per = {}; Object.keys(R).forEach(id => { const r = (S.rosters || []).find(x => x.ids.includes(id)); if (r) per[id] = r.name; });
+      const rows = Object.fromEntries(Object.entries(R).map(([id, r]) => [id, { s: r.s, p: r.p, resp: r.resp, ver: r.ver, sec: r.sec, t: r.t }]));
+      const file = { name: `${fname(a)} - results - ${me.replace(/[^\w\- ]+/g, '').trim() || 'teacher'}.sheetscanner.json`, text: JSON.stringify({ sheetScanner: 'results', v: 1, aid: a.id, name: a.name, kh: keyHash(a), teacher: me, exported: now(), rows, periods: per }) };
+      const r = await api.shareFiles([file], { subject: `${a.name}: results from ${me}`, body: `My results for the common exam "${a.name}" (${Object.keys(rows).length} sheets, student IDs only).\nIn Sheet Scanner: Results > Common exam > Import colleagues' results, then pick the attached file.` }); if (r) toast('Results file ready to send'); return; }
+    case 'cimport': { const f = await api.openFile([{ name: 'Sheet Scanner results', extensions: ['json'] }]); if (!f) return; let j; try { j = JSON.parse(f.text); } catch (err) { j = null; }
+      if (!j || j.sheetScanner !== 'results' || !j.rows) { toast("That file isn't a Sheet Scanner results file"); return; }
+      if (!getA(j.aid)) { toast(`That file is for "${j.name}" (code ${j.aid}), which isn't on this computer. Import the common exam first.`, 7000); return; }
+      if (j.teacher === settings().teacherName) { toast('That file has your own name on it. Ask the colleague to type their name before exporting.', 7000); return; }
+      S.common = S.common || {}; (S.common[j.aid] = S.common[j.aid] || {})[j.teacher] = { exported: j.exported, kh: j.kh, rows: j.rows, periods: j.periods || {} }; S.cur = j.aid; save(); renderResults();
+      toast(`Imported ${Object.keys(j.rows).length} sheets from ${j.teacher}${j.kh !== keyHash(getA(j.aid)) ? '. Note: their answer key differs from yours.' : ''}`, 6000); return; } }
   if (t.dataset.del) { $('#r-conf').innerHTML = `<div class="lock">Remove the score for ${esc(t.dataset.del)}? <button class="btn small primary" data-delyes="${esc(t.dataset.del)}">Remove</button> <button class="btn small" data-x="no">Cancel</button></div>`; return; }
   if (t.dataset.delyes) { delete resultsOf(a)[t.dataset.delyes]; S.deleted.r[a.id + '/' + t.dataset.delyes] = now(); save(); renderResults(); return; }
   const x = t.dataset.x; if (!x) return;
@@ -704,6 +820,10 @@ async function renderSettings() {
      ${CAM.state === 'blocked' ? `<p class="warnline">${esc(CAM.msg)}</p>` : ''}${CAM.state === 'lowres' ? `<p class="warnline">This camera is running at ${CAM.res}. 1280×720 or higher reads more reliably.</p>` : ''}
      <div class="row" style="margin-top:10px"><button class="btn small" id="s-test">Test camera</button>${WEB ? '' : '<button class="btn small" id="s-privacy">Windows camera privacy settings</button>'}</div>
      <div class="help"><b>If the camera isn't working</b><ol><li>Unplug the document camera, wait five seconds, and plug it into a different USB port. The app notices on its own.</li><li>Close Zoom, Teams, OBS or the Windows Camera app; only one app can use a camera at a time.</li><li>In Windows privacy settings, turn on <i>Camera access</i> and <i>Let desktop apps access your camera</i>.</li><li>If the camera has its own software (e.g. IPEVO Visualizer), close it before scanning.</li><li>Still stuck: upload copier scans on the Scan tab instead.</li></ol></div></div>
+   ${api.watchStart ? `<div class="panel"><h3>Copier scan folder</h3><p class="note" style="margin-top:0">Set the copier to scan to a folder, then pick that folder here. While Sheet Scanner is open, new PDFs and photos in it are read automatically and then moved into a "Read by Sheet Scanner" folder inside it.</p>
+     <div class="row">${st.watchDir ? `<span class="pill" title="${esc(st.watchDir)}">${esc(st.watchDir.length > 48 ? '…' + st.watchDir.slice(-46) : st.watchDir)}</span><button class="btn small" id="s-watchoff">Stop</button>` : ''}<button class="btn small" id="s-watch">${st.watchDir ? 'Change folder' : 'Choose folder'}</button></div></div>` : ''}
+   ${WEB ? '' : `<div class="panel"><h3>Updates</h3><label class="chk"><input type="checkbox" id="s-upd"${st.updCheck !== false ? ' checked' : ''}> Check for a new version when this computer is online</label><p class="note">Sheet Scanner works fully offline; this only reads the list of releases on GitHub. Updates keep all your assessments and scores.</p>
+     <div class="row">${UPD ? `<b>Version ${esc(UPD.v)} is available.</b>${UPD.exe ? `<button class="btn small primary" id="s-updgo">Download and install</button>` : ''}<a href="${esc(UPD.url)}" target="_blank" rel="noopener">Release page</a>` : `<span class="note">${UPDCHECKED ? `You have the newest version (${esc(INFO.version || '')}).` : ''}</span>`}<button class="btn small" id="s-updnow">Check now</button></div></div>`}
    <div class="panel"><h3>Reading</h3>
      <label class="f">Mark sensitivity: <span id="s-sensv">${sensLabel(st.sens)}</span><input type="range" id="s-sens" min="-3" max="3" step="1" value="${st.sens}"></label>
      <p class="note">Raise it if light pencil marks are being sent to Review; lower it if erasures are counted as answers.</p>
@@ -730,7 +850,7 @@ async function loadBackups() { const box = $('#s-bklist'); if (!box) return; BK 
 const SV = $('#v-settings');
 SV.addEventListener('input', e => { const t = e.target; if (t.id === 's-sens') { settings().sens = +t.value; $('#s-sensv').textContent = sensLabel(t.value); save(); }
   const ro = t.closest('[data-ro]'); if (ro) { const r = S.rosters.find(x => x.id === ro.dataset.ro); if (t.classList.contains('roname')) r.name = t.value; if (t.classList.contains('roids')) { r.ids = [...new Set((t.value.match(/\b\d{6}\b/g) || []))]; ro.querySelector('.pill').textContent = r.ids.length + ' IDs'; } r.updated = now(); save(); } });
-SV.addEventListener('change', e => { if (e.target.id === 's-blank') { settings().flagBlank = e.target.checked; save(); } if (e.target.id === 's-dup') { settings().dupPolicy = e.target.value; save(); } if (e.target.id === 's-sound') { settings().sound = e.target.checked; save(); if (e.target.checked) { shutter(); beep('ok'); } } });
+SV.addEventListener('change', e => { if (e.target.id === 's-upd') { settings().updCheck = e.target.checked; save(); if (e.target.checked) checkUpdate(); } if (e.target.id === 's-blank') { settings().flagBlank = e.target.checked; save(); } if (e.target.id === 's-dup') { settings().dupPolicy = e.target.value; save(); } if (e.target.id === 's-sound') { settings().sound = e.target.checked; save(); if (e.target.checked) { shutter(); beep('ok'); } } });
 SV.addEventListener('click', async e => { const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.cam) { const d = CAM.devices.find(x => x.deviceId === t.dataset.cam); settings().cam = { id: d.deviceId, label: d.label }; save(); fillPick(); if (CAM.stream) { stopCam(); await startCam(); } else await probe(); renderSettings(); return; }
   if (t.dataset.restore) { $('#s-bkconf').innerHTML = `<div class="lock">Restore the backup from ${esc(t.dataset.restore.slice(7, 17))}? Your current data is backed up first. <button class="btn small primary" data-restoreyes="${esc(t.dataset.restore)}">Restore</button> <button class="btn small" id="s-bkno">Cancel</button></div>`; return; }
@@ -740,6 +860,11 @@ SV.addEventListener('click', async e => { const t = e.target.closest('button'); 
   if (ro && t.dataset.roimp) { const f = await api.openFile([{ name: 'CSV or text', extensions: ['csv', 'txt'] }]); if (!f) return; const r = S.rosters.find(x => x.id === ro.dataset.ro); const ids = f.text.match(/\b\d{6}\b/g) || []; r.ids = [...new Set([...r.ids, ...ids])]; r.updated = now(); save(); renderSettings(); toast(`Imported ${new Set(ids).size} IDs from ${f.name}`); return; }
   switch (t.id) {
     case 's-rescan': await listDevices(); await probe(); renderSettings(); break;
+    case 's-watch': { const d = await api.watchChoose(); if (!d) break; if (await api.watchStart(d)) { settings().watchDir = d; save(); watchNote(); renderSettings(); toast('Watching the copier folder. New scans are read automatically.'); } else toast('That folder could not be opened'); break; }
+    case 's-updnow': await checkUpdate(true); break;
+    case 's-updgo': { if (!UPD || !UPD.exe) break; await api.backup('before-update'); t.disabled = true; t.textContent = 'Downloading…'; toast(`Downloading Sheet Scanner ${UPD.v} (${Math.round(UPD.exe.size / 1048576)} MB). The installer opens when it's done and Sheet Scanner closes.`, 9000);
+      const r = await api.updateInstall(UPD.exe.url, UPD.exe.name, UPD.exe.size); if (!r || !r.ok) { t.disabled = false; t.textContent = 'Download and install'; toast((r && r.error) || 'The download failed. Try again, or use the release page.', 8000); } break; }
+    case 's-watchoff': await api.watchStop(); delete settings().watchDir; save(); watchNote(); renderSettings(); toast('Stopped watching the copier folder'); break;
     case 's-test': show('scan'); if (!CAM.stream) startCam(); break;
     case 's-privacy': api.openCameraPrivacy(); break;
     case 's-ronew': S.rosters = S.rosters || []; S.rosters.push({ id: uid(5), name: 'Period ' + (S.rosters.length + 1), ids: [], updated: now() }); save(); renderSettings(); break;
@@ -754,6 +879,14 @@ SV.addEventListener('click', async e => { const t = e.target.closest('button'); 
     case 's-logs': api.openLogs(); break;
   } });
 
+/* optional update check (desktop): compares this version with the latest GitHub release when online */
+let UPD = null, UPDCHECKED = false; const RELEASES = 'https://api.github.com/repos/nickjcherms-debug/Sheet-scanner/releases?per_page=5';   // the list (not /latest) answers 200 even before the first release
+const newer = (x, y) => { const p = v => String(v).replace(/^v/, '').split(/[.-]/).map(n => parseInt(n, 10) || 0); const a = p(x), b = p(y); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); return false; };
+// Only the Windows app checks (the web and Android versions update through GitHub Pages).
+async function checkUpdate(asked) { if (WEB || (!asked && settings().updCheck === false) || !navigator.onLine || !INFO.version) { if (asked) toast('This computer is offline'); return; }
+  try { const r = await fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json' } }); if (!r.ok) return; UPDCHECKED = true; const j = (await r.json()).find(x => !x.draft && !x.prerelease); if (!j) { if (asked) renderSettings(); return; }
+    const exe = (j.assets || []).find(x => /^Sheet[ .]Scanner[ .]Setup[ .].*\.exe$/i.test(x.name));
+    if (j.tag_name && newer(j.tag_name, INFO.version)) { UPD = { v: j.tag_name.replace(/^v/, ''), url: j.html_url, exe: exe && INFO.platform === 'win32' ? { url: exe.browser_download_url, name: exe.name, size: exe.size } : null }; toast(`Sheet Scanner ${UPD.v} is available. See Settings > Updates.`, 8000); if (CURVIEW === 'settings') renderSettings(); } else if (asked) renderSettings(); } catch (e) { if (asked) toast('Could not reach GitHub to check for updates'); } }
 /* startup device check: open the preferred camera briefly to confirm it works */
 async function probe() {
   if (!navigator.mediaDevices) { CAM.state = 'none'; chip(); return; }
@@ -772,13 +905,14 @@ async function probe() {
 api.onExternal(s => { S = s; defaults(); if (CURVIEW !== 'edit') render(CURVIEW); else toast('Updated from the other computer'); });
 api.onMenu(async m => { if (m === 'backup') { await saving; await api.backup('manual'); toast('Backup saved'); } });
 (async () => {
-  INFO = await api.info();
+  INFO = await api.info(); setTimeout(checkUpdate, 15000);
   const res = await api.load(); S = res.state; SYNC = res.syncFolder; defaults();
   if (res.recovered) toast(res.recovered);
   try { const q = await api.loadQueue(); q.filter(sh => sh && Array.isArray(sh.issues) && sh.issues.length).forEach(sh => { Q.push(sh); LOG.push(sh); }); tally.rv = Q.length; if (Q.length && !res.recovered) toast(`${Q.length} sheet${Q.length > 1 ? 's' : ''} from last time still need review`); } catch (e) { api.log('warn', 'queue load ' + e); }
   $('#cam-flip').checked = !!settings().mirror; $('#cam-auto').checked = settings().autoscan !== false;
+  if (settings().watchDir && api.watchStart) api.watchStart(settings().watchDir).then(ok => { if (!ok) toast('The copier scan folder could not be opened. Check Settings.'); watchNote(); });
   show('home'); renderLog(); renderBadge(); probe(); if (!settings().tourDone && !window.__NO_TOUR) setTimeout(startTour, 700);
   if (window.ACCT) ACCT.init({ get S() { return S; }, save, settings, toast, uid, now, esc, renderEdit, renderHome, api });
-  window.__T = { ACCT: window.ACCT, exportFiles, CSVS, settings,  get S() { return S; }, Q, LOG, processImage, SS, keyHash, show, regrade, endTour };
+  window.__T = { ACCT: window.ACCT, exportFiles, CSVS, settings, trySample, AN,  get S() { return S; }, Q, LOG, processImage, SS, keyHash, show, regrade, endTour };
 })();
 })();

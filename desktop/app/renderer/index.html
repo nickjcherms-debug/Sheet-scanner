@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; media-src 'self' blob: mediastream:; font-src 'self'; connect-src 'self' data: blob: https://www.googleapis.com https://openidconnect.googleapis.com https://nickjcherms-debug.github.io">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; media-src 'self' blob: mediastream:; font-src 'self'; connect-src 'self' data: blob: https://api.github.com https://www.googleapis.com https://openidconnect.googleapis.com https://nickjcherms-debug.github.io">
 <title>Sheet Scanner</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -48,12 +48,14 @@
         <input type="file" id="files" accept="application/pdf,image/*" multiple hidden>
         <b>Upload scanned sheets</b><br>Drop a PDF from the copier (one sheet per page) or images, or click to choose files.
         <div class="prog" hidden id="prog"><i></i></div>
+        <p class="note" id="watchnote" hidden></p>
       </label>
     </div>
     <div class="panel">
       <div id="last" hidden><h3>Last sheet read</h3><img alt="The last sheet as the scanner saw it, with what it read marked" style="width:100%;border:1px solid var(--line);border-radius:6px;background:#fff"><p class="cap note" style="margin:6px 0 16px"></p></div>
       <h3>This session</h3>
       <div class="tally"><div><b id="t-ok">0</b><span>Scored</span></div><div><b id="t-rv">0</b><span>Need review</span></div><div><b id="t-x">0</b><span>Discarded</span></div></div>
+      <div class="classset" id="classset"></div>
       <ul class="log" id="log"></ul>
       <div class="empty" id="log-empty"><b>No sheets yet</b>Scored sheets appear here with the student ID and score.</div>
     </div>
@@ -72,6 +74,7 @@
 <script src="lib/qrcode.js"></script>
 <script src="lib/pdf.min.js"></script>
 <script src="sheet.js"></script>
+<script src="analysis.js"></script>
 <script src="digits.js"></script>
 <script src="reader.js"></script>
 <script src="account-config.js"></script>

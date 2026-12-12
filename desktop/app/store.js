@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const KEEP_BACKUPS = 40;
 
 function emptyState() {
-  return { version: 2, assessments: [], templates: [], results: {}, rosters: [], settings: {}, deleted: { a: {}, t: {}, r: {}, ro: {} } };
+  return { version: 2, assessments: [], templates: [], results: {}, rosters: [], bank: [], common: {}, settings: {}, deleted: { a: {}, t: {}, r: {}, ro: {}, b: {} } };
 }
 
 function writeAtomic(file, text) {
@@ -35,7 +35,9 @@ function merge(states) {
     for (const s of states) for (const [id, t] of Object.entries(s.deleted[tomb] || {})) { out.deleted[tomb][id] = Math.max(out.deleted[tomb][id] || 0, t); }
     out[key] = [...m.values()].filter(x => !(out.deleted[tomb][x.id] >= (x.updated || 0)));
   };
-  pickList('assessments', 'a'); pickList('templates', 't'); pickList('rosters', 'ro');
+  pickList('assessments', 'a'); pickList('templates', 't'); pickList('rosters', 'ro'); pickList('bank', 'b');
+  // colleagues' common-exam results: newest export per assessment and teacher
+  for (const s of states) for (const [aid, byT] of Object.entries(s.common || {})) for (const [tn, f] of Object.entries(byT)) { const C = out.common[aid] || (out.common[aid] = {}); if (!C[tn] || (f.exported || 0) > (C[tn].exported || 0)) C[tn] = f; }
   for (const s of states) for (const [k, t] of Object.entries(s.deleted.r || {})) out.deleted.r[k] = Math.max(out.deleted.r[k] || 0, t);
   for (const s of states) for (const [aid, rows] of Object.entries(s.results || {})) for (const [sid, r] of Object.entries(rows)) {
     if ((out.deleted.r[aid + '/' + sid] || 0) >= r.t || (out.deleted.a[aid] || 0) >= r.t) continue;

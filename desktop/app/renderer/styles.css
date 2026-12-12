@@ -206,3 +206,6 @@ details summary{cursor:pointer;font-weight:600}
 .tour-card h4{margin:0 0 6px;font-size:18px}
 .tour-card p{margin:0 0 12px;color:var(--mute)}
 .tour-hi{position:relative;z-index:21;box-shadow:0 0 0 4px var(--gold),0 0 0 9999px rgba(20,10,12,.45);border-radius:8px}
+tr.flag td{background:var(--goldsoft)}
+#bank summary{cursor:pointer;font-size:16px}
+.classset{margin-top:10px;font-size:14px}.classset b{font-size:16px}
