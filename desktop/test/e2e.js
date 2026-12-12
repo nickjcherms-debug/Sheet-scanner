@@ -5,7 +5,7 @@ const ROOT = path.resolve(__dirname, '..'), OUT = path.join(__dirname, 'out'); f
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  PASS', m); } else { fail++; console.log('  FAIL', m); } };
 async function launch(data, extra = []) {
   const app = await electron.launch({ args: ['.', '--no-sandbox', ...extra], cwd: ROOT, env: { ...process.env, SHEET_SCANNER_DATA: data }, executablePath: require('electron') });
-  const w = await app.firstWindow(); w.errs = []; w.net = [];
+  const w = require('./poll')(await app.firstWindow()); w.errs = []; w.net = [];
   w.on('pageerror', e => w.errs.push(e.message)); w.on('console', m => { if (m.type() === 'error') w.errs.push(m.text()); });
   w.on('request', r => { if (!/^(file|data|blob|devtools):/.test(r.url())) w.net.push(r.url()); });
   await w.waitForFunction(() => window.__T && window.__T.S, null, { timeout: 20000 }); await w.waitForTimeout(800); await w.evaluate(() => { __T.endTour(); __T.show('edit'); }); return { app, w };

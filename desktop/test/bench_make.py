@@ -111,6 +111,13 @@ for s in range(N):
         img = lighting(img, rng.uniform(.1, .4), rng.uniform(.15, .4) if rng.random() < .6 else 0)
         img = img.filter(ImageFilter.GaussianBlur(rng.uniform(.4, 1.3)))
         if mode == 'motion': img = motion(img, rng.uniform(5, 12), rng.random() * 6.283)
+        if mode == 'glare':  # specular hot spot from a document-camera LED or ceiling light, clipped to white, over the answer area
+            arr = np.array(img, np.float32); yy, xx = np.mgrid[0:outH, 0:outW].astype(np.float32)
+            for _ in range(rng.randint(1, 2)):
+                u, v = rng.uniform(.2, .8), rng.uniform(.45, .85); gx = sum(q[0] for q in quad) / 4 + (u - .5) * pw; gy = sum(q[1] for q in quad) / 4 + (v - .5) * ph
+                rx, ry = rng.uniform(.04, .09) * pw, rng.uniform(.03, .06) * ph
+                arr += 400 * np.exp(-(((xx - gx) / rx) ** 2 + ((yy - gy) / ry) ** 2))[..., None]
+            img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
         img = noise(img, rng.uniform(2, 6))
     name = f'{s:03d}_{mode}.jpg'; img.save(os.path.join(OUTD, name), quality=rng.randint(70, 88))
     truths.append({'file': name, 'mode': mode, 'ink': ink, 'scale': round(sc, 3), 'copied': copied, 'id': sid, 'ans': ans})
