@@ -102,7 +102,7 @@ function cropCanvas(img, H, x0, y0, x1, y1, ppm, off) {
     if (xi < 0 || yi < 0 || xi >= W || yi >= Hh) { out.data[o] = out.data[o + 1] = out.data[o + 2] = 255; } else { const i = (yi * W + xi) * 4; out.data[o] = d[i]; out.data[o + 1] = d[i + 1]; out.data[o + 2] = d[i + 2]; } out.data[o + 3] = 255; }
   ctx.putImageData(out, 0, 0); return c;
 }
-function parseQR(t) { t = (t || '').trim(); let m = /^SG([23]):([A-Z0-9]{6}):([SD])(?::([AB]))?$/.exec(t); if (m) return { id: m[2], layout: m[3], ver: m[4] || '', track: m[1] === '3' }; m = /^SG1:([A-Z0-9]{6})$/.exec(t); return m ? { id: m[1], layout: 'S', ver: '' } : null; }
+function parseQR(t) { t = (t || '').trim(); let m = /^SG([23]):([A-Z0-9]{6}):([SDG])(?::([AB]))?$/.exec(t); if (m) return { id: m[2], layout: m[3], ver: m[4] || '', track: m[1] === '3' }; m = /^SG1:([A-Z0-9]{6})$/.exec(t); return m ? { id: m[1], layout: 'S', ver: '' } : null; }
 // Try harder to find the QR code: full size, then smaller copies (jsQR works best when modules are a few pixels wide).
 // Fast QR search for live video: the code sits near a corner of the page, so look in small windows around each
 // corner of the page outline instead of the whole frame (a full-frame search can take a second on a busy desk).

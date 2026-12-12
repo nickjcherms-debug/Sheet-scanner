@@ -189,4 +189,15 @@ handle('print', async html => {
   const { w, cleanup } = await renderDoc(html);
   return new Promise(res => w.webContents.print({ silent: false, printBackground: true, margins: { marginType: 'none' }, pageSize: 'Letter' }, (ok, why) => { cleanup(); if (!ok && why && why !== 'cancelled') log('warn', 'print: ' + why); res(ok); }));
 });
+// Copier folder: poll (works on network shares, where file events are unreliable); a file is sent once its size stops changing.
+const WATCH = { dir: null, timer: null, sizes: new Map(), sent: new Set() }, SCAN_EXT = /\.(pdf|png|jpe?g)$/i, DONE = 'Read by Sheet Scanner';
+function watchPoll() { const d = WATCH.dir; if (!d) return; let names; try { names = fs.readdirSync(d); } catch (e) { log('warn', 'watch folder: ' + e); return; }
+  for (const n of names) { if (!SCAN_EXT.test(n) || WATCH.sent.has(n)) continue; const p = path.join(d, n); let st; try { st = fs.statSync(p); } catch (e) { continue; } if (!st.isFile() || !st.size) continue;
+    if (WATCH.sizes.get(n) !== st.size) { WATCH.sizes.set(n, st.size); continue; }
+    WATCH.sent.add(n); WATCH.sizes.delete(n); try { win.webContents.send('watch-file', { name: n, data: fs.readFileSync(p) }); } catch (e) { log('error', 'watch send: ' + e); } } }
+handle('watch:choose', async () => { const r = await dialog.showOpenDialog(win, { title: 'Choose the folder your copier scans into', properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
+handle('watch:start', dir => { clearInterval(WATCH.timer); WATCH.dir = null; WATCH.sizes.clear(); WATCH.sent.clear(); if (!dir || !fs.existsSync(dir)) return false; WATCH.dir = dir; WATCH.timer = setInterval(watchPoll, 2000); return true; });
+handle('watch:stop', () => { clearInterval(WATCH.timer); WATCH.dir = null; return true; });
+handle('watch:done', name => { if (!WATCH.dir || path.basename(name) !== name) return false; const src = path.join(WATCH.dir, name), dd = path.join(WATCH.dir, DONE); fs.mkdirSync(dd, { recursive: true });
+  let dst = path.join(dd, name); for (let i = 2; fs.existsSync(dst); i++) dst = path.join(dd, name.replace(/(\.\w+)$/, ` (${i})$1`)); fs.renameSync(src, dst); WATCH.sent.delete(name); return true; });
 handle('printers', async () => win ? (await win.webContents.getPrintersAsync()).map(p => ({ name: p.displayName || p.name, isDefault: !!p.isDefault })) : []);

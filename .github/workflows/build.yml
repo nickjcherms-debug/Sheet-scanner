@@ -1,4 +1,5 @@
 # Builds the Android app (signed .apk) and the installable web app, and publishes both on GitHub Pages.
+# Also builds the Windows installer and publishes it as a GitHub Release when desktop/package.json has a new version.
 # Runs on every push to main, or by hand from the Actions tab.
 name: Build and publish
 on:
@@ -50,3 +51,35 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+  windows:
+    # The Windows app is built on Linux: no code signing or Wine needed (see desktop/build/stamp.js and makensis.sh).
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version already released?
+        id: ver
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(node -p "require('./desktop/package.json').version"); echo "v=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "v$V is already released"; fi
+      - uses: actions/setup-node@v4
+        if: steps.ver.outputs.skip != '1'
+        with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
+      - name: Build the Windows installer
+        if: steps.ver.outputs.skip != '1'
+        working-directory: desktop
+        run: |
+          npm ci
+          npx electron-builder --win dir --x64 && node build/stamp.js
+          N=~/.cache/electron-builder/nsis; mkdir -p "$N"
+          curl -sSfL -o "$N/nsis.7z" https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z
+          Z=$(find node_modules/7zip-bin -name 7za -path '*linux/x64*'); chmod +x "$Z"; "$Z" x -y -o"$N/nsis-3.0.4.1" "$N/nsis.7z" > /dev/null
+          sh build/makensis.sh
+      - name: Publish the release
+        if: steps.ver.outputs.skip != '1'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=${{ steps.ver.outputs.v }}
+          gh release create "v$V" "desktop/dist/Sheet Scanner Setup $V.exe" --target "$GITHUB_SHA" --title "Sheet Scanner $V" \
+            --notes "Windows installer for Sheet Scanner $V. Download **Sheet Scanner Setup $V.exe** and run it; no administrator rights needed. Windows may warn that the publisher is unknown (the installer isn't code-signed): choose More info, then Run anyway."

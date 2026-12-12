@@ -105,9 +105,11 @@
   A.signOut = async function () { try { await C.api.google.signOut(); } catch (e) {} A.token = null; delete C.settings().account; C.save(true); paint(); C.toast('Signed out. Your assessments stay on this device.'); };
 
   // ---- sharing a copy with a colleague (a file sent by email; they import it) ----
-  A.shareCopy = async function (a) {
-    const c = JSON.parse(JSON.stringify(a)); delete c.vB; const name = (a.name || 'Assessment').replace(/[^\w\- ]+/g, '').trim().slice(0, 50) || 'Assessment';
-    const file = { name: `${name}.sheetscanner.json`, text: JSON.stringify({ sheetScanner: 'assessment', v: 1, from: (acc() && acc().email) || '', assessment: c }, null, 1) };
+  // common: colleagues keep the same sheet code (and versions), so everyone's results can be combined later
+  A.shareCopy = async function (a, opt = {}) {
+    const c = JSON.parse(JSON.stringify(a)); if (!opt.common) delete c.vB; const name = (a.name || 'Assessment').replace(/[^\w\- ]+/g, '').trim().slice(0, 50) || 'Assessment';
+    const file = { name: `${name}${opt.common ? ' - common exam' : ''}.sheetscanner.json`, text: JSON.stringify({ sheetScanner: 'assessment', v: 1, common: !!opt.common, from: (acc() && acc().email) || '', assessment: c }, null, 1) };
+    if (opt.common) { const r = await C.api.shareFiles([file], { subject: `Sheet Scanner common exam: ${a.name}`, body: `This is the common exam "${a.name}" (code ${a.id}, ${a.items.length} questions, with the answer key).\nIn Sheet Scanner: Assessments > Import shared, then pick the attached file. Print your sheets from it; they carry the same code as mine.\nAfter scanning, use Results > Common exam > Export my results and send the file back so we can combine scores.` }); if (r) C.toast('Common exam shared. Colleagues print sheets with the same code.'); return; }
     const r = await C.api.shareFiles([file], { subject: `Sheet Scanner assessment: ${a.name}`, body: `Here is a copy of "${a.name}" (${a.items.length} questions, with the answer key).\nIn Sheet Scanner: Assessments > Import a shared assessment, then pick the attached file.\nPrinted sheets from my copy won't scan into yours; print your own sheets after importing.` });
     if (r) C.toast(r.mode === 'share' ? 'Pick your email app to send the copy' : 'A new email opened. Attach the assessment file from the folder that opened.', 8000);
   };
@@ -115,6 +117,8 @@
     const f = await C.api.openFile([{ name: 'Sheet Scanner assessment', extensions: ['json'] }]); if (!f) return;
     let j; try { j = JSON.parse(f.text); } catch (e) { C.toast("That file isn't a Sheet Scanner assessment"); return; }
     const a = j && j.sheetScanner === 'assessment' ? j.assessment : null; if (!a || !Array.isArray(a.items)) { C.toast("That file isn't a Sheet Scanner assessment"); return; }
+    if (j.common) { if (C.S.assessments.some(x => x.id === a.id)) { C.S.cur = a.id; C.renderEdit(); C.toast('You already have this common exam'); return; }
+      a.common = true; a.created = a.updated = C.now(); C.S.assessments.push(a); C.S.cur = a.id; C.save(); C.renderEdit(); C.toast(`Imported the common exam "${a.name}"${j.from ? ' from ' + j.from : ''}. Your sheets carry the same code (${a.id}).`, 7000); return; }
     a.id = C.uid(); a.created = a.updated = C.now(); a.items.forEach(it => it.id = C.uid(5)); delete a.vB; if (a.name && !/\(shared\)$/.test(a.name)) a.name = (a.name + ' (shared)').slice(0, 60);
     C.S.assessments.push(a); C.S.cur = a.id; C.save(); C.renderEdit(); C.toast(`Imported "${a.name}"${j.from ? ' from ' + j.from : ''}. It has its own sheet code; print new sheets for it.`, 7000);
   };

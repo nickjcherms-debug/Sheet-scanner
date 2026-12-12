@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('api', {
   pdfBuffer: html => inv('pdf:buffer', html),
   print: html => inv('print', html),
   printers: () => inv('printers'),
+  watchChoose: () => inv('watch:choose'), watchStart: dir => inv('watch:start', dir), watchStop: () => inv('watch:stop'), watchDone: name => inv('watch:done', name),
+  onWatchFile: fn => ipcRenderer.on('watch-file', (e, f) => fn(f)),
   onExternal: fn => ipcRenderer.on('state-external', (e, s) => fn(s)),
   onMenu: fn => ipcRenderer.on('menu', (e, m) => fn(m))
 });
