@@ -7,3 +7,4 @@ desktop/test/bench/*/
 *.jks
 *.keystore
 signing.env
+desktop/test/bench/blank.*

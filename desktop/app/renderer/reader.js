@@ -123,6 +123,33 @@ function qrSmall(img, maxSide = 960) { const big = Math.max(img.width, img.heigh
   const s = maxSide / big, c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); const src = document.createElement('canvas'); src.width = img.width; src.height = img.height; src.getContext('2d').putImageData(img, 0, 0);
   const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, c.width, c.height); const sm = x.getImageData(0, 0, c.width, c.height);
   const q = jsQR(sm.data, sm.width, sm.height, { inversionAttempts: 'dontInvert' }); if (!q || !parseQR(q.data)) return null; const L = q.location; for (const k of Object.keys(L)) L[k] = { x: L[k].x / s, y: L[k].y / s }; return q; }
+function shrink(img, maxSide) { const big = Math.max(img.width, img.height); if (big <= maxSide) return { im: img, s: 1 };
+  const s = maxSide / big, src = document.createElement('canvas'); src.width = img.width; src.height = img.height; src.getContext('2d').putImageData(img, 0, 0);
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, c.width, c.height); return { im: x.getImageData(0, 0, c.width, c.height), s }; }
+// Live camera: find the four corner squares on a reduced frame (fast enough to run every tick). With a QR result the
+// corners are matched to it (orientation known, one hidden corner allowed); without one, any page-shaped set of four.
+// Returns { pts (image px, MK order TL TR BL BR), have, noqr } or null.
+function cornersLive(img, q) {
+  const { im, s } = shrink(img, 800), comps = components(toGray(im), im.width, im.height);
+  const qs = q && { location: Object.fromEntries(Object.entries(q.location).map(([k, p]) => [k, { x: p.x * s, y: p.y * s }])) };
+  const mk = findMarkers(comps, qs, im.width, im.height); if (!mk) return null;
+  return { pts: mk.pts.map(p => [p[0] / s, p[1] / s]), have: mk.have, noqr: !!mk.noqr };
+}
+// Read the QR code through the corner squares: straighten just the QR area (trying all four orientations, since
+// corners found without a QR code don't know which way is up) and map jsQR's corners back to image pixels.
+function qrFromCorners(img, pts) {
+  const ppm = 6, x0 = QR.x - 5, y0 = QR.y - 5, x1 = QR.x + QR.s + 5, y1 = QR.y + QR.s + 5;
+  for (const o of [[0, 1, 2, 3], [1, 3, 0, 2], [3, 2, 1, 0], [2, 0, 3, 1]]) { const H = fitH(MK, o.map(i => pts[i])); if (!H) continue;
+    const c = cropCanvas(img, H, x0, y0, x1, y1, ppm), d = c.getContext('2d').getImageData(0, 0, c.width, c.height), r = jsQR(d.data, c.width, c.height, { inversionAttempts: 'dontInvert' });
+    if (r && parseQR(r.data)) { for (const k of Object.keys(r.location)) { const p = r.location[k], [u, v] = ap(H, x0 + p.x / ppm, y0 + p.y / ppm); r.location[k] = { x: u, y: v }; } return r; } }
+  // straightening blurs a small QR code further; try the raw pixels in a window around each possible QR position
+  for (const o of [[0, 1, 2, 3], [1, 3, 0, 2], [3, 2, 1, 0], [2, 0, 3, 1]]) { const H = fitH(MK, o.map(i => pts[i])); if (!H) continue;
+    const b = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => ap(H, p[0], p[1])), X0 = Math.max(0, Math.floor(Math.min(...b.map(p => p[0])))), Y0 = Math.max(0, Math.floor(Math.min(...b.map(p => p[1]))));
+    const X1 = Math.min(img.width, Math.ceil(Math.max(...b.map(p => p[0])))), Y1 = Math.min(img.height, Math.ceil(Math.max(...b.map(p => p[1])))); if (X1 - X0 < 30 || Y1 - Y0 < 30) continue;
+    const r = jsQR(subImage(img, X0, Y0, X1 - X0, Y1 - Y0).data, X1 - X0, Y1 - Y0, { inversionAttempts: 'dontInvert' });
+    if (r && parseQR(r.data)) { for (const k of Object.keys(r.location)) r.location[k] = { x: r.location[k].x + X0, y: r.location[k].y + Y0 }; return r; } }
+  return null;
+}
 function findQR(img) {
   const tryIt = (im, inv) => { const q = jsQR(im.data, im.width, im.height, { inversionAttempts: inv }); return q && parseQR(q.data) ? q : null; };
   let q = tryIt(img, 'attemptBoth'); if (q) return q;
@@ -218,6 +245,14 @@ function bubbleScore(px, cx, cy, inner, gapUp, gapDn) {
   const white = Math.max(25, (bg[0] + bg[1] + bg[2]) / 3);
   return Math.max(0, Math.min(1, 1 - ins / white));
 }
+// Glare: a hot spot from a lamp or the camera's LEDs clips paper and pencil alike to white, so a filled bubble reads
+// as empty. A bubble is under glare when a quarter of its inside, or the paper beside it, is clipped while the sheet's
+// normal paper isn't (if the whole sheet is that bright, glare can't be told apart and nothing is flagged).
+function glareAt(px, cx, cy, inner, gapUp, gapDn, on) {
+  if (!on) return false; let n = 0; for (const [dx, dy] of inner) if (px(cx + dx, cy + dy) >= 248) n++;
+  const bg = [px(cx - 1.2, cy - gapUp), px(cx, cy - gapUp), px(cx + 1.2, cy - gapUp), px(cx - 1.2, cy + gapDn), px(cx, cy + gapDn), px(cx + 1.2, cy + gapDn)].sort((p, q) => q - p);
+  return n >= inner.length * .25 || (bg[0] + bg[1] + bg[2]) / 3 >= 250;
+}
 function scoreBubbles(loc, a) {
   const Lo = LAYOUTS[SS.layoutKey(a)], inner = disk(Lo.r * .62), innerID = disk(ID.r * .62);
   // align each question column and the ID grid separately
@@ -229,11 +264,13 @@ function scoreBubbles(loc, a) {
   const trk = loc.code && loc.code.track && !window.__NOTRACK ? trackDots(loc, SS.trackRows(a)) : null; loc.trk = trk;
   const offAt = (x, y, fallback) => { const t = trk && trk.get(+y.toFixed(2)); if (!t) return fallback; const f = Math.max(0, Math.min(1, (x - TRK.xL) / (TRK.xR - TRK.xL))); return [t.l[0] + (t.r[0] - t.l[0]) * f, t.l[1] + (t.r[1] - t.l[1]) * f]; };
   loc.offAt = offAt;
-  const pxBase = sampler(loc.ink, loc.w, loc.h, loc.H, [0, 0]);
+  const pxBase = sampler(loc.ink, loc.w, loc.h, loc.H, [0, 0]), pxG = sampler(loc.g, loc.w, loc.h, loc.H, [0, 0]), gOn = loc.white <= 236, glare = { items: new Set(), ids: new Set() };
   const items = a.items.map((it, i) => { const c = Math.floor(i / Lo.rows); const r = [];
-    for (let k = 0; k < it.n; k++) { const [x, y] = bub(Lo, i, k), o = offAt(x, y, offs[c]); r.push(bubbleScore((X, Y) => pxBase(X + o[0], Y + o[1]), x, y, inner, Lo.dy / 2, Lo.dy / 2)); } return r; });
-  const ids = []; for (let c = 0; c < 6; c++) { const r = []; for (let d = 0; d < 10; d++) { const [x, y] = idb(c, d), o = offAt(x, y, idOff); r.push(bubbleScore((X, Y) => pxBase(X + o[0], Y + o[1]), x, y, innerID, d === 0 ? 3.6 : ID.dy / 2, d === 9 ? 3.6 : ID.dy / 2)); } ids.push(r); }
-  return { items, ids, Lo };
+    for (let k = 0; k < it.n; k++) { const [x, y] = bub(Lo, i, k), o = offAt(x, y, offs[c]); r.push(bubbleScore((X, Y) => pxBase(X + o[0], Y + o[1]), x, y, inner, Lo.dy / 2, Lo.dy / 2));
+      if (glareAt((X, Y) => pxG(X + o[0], Y + o[1]), x, y, inner, Lo.dy / 2, Lo.dy / 2, gOn)) glare.items.add(i); } return r; });
+  const ids = []; for (let c = 0; c < 6; c++) { const r = []; for (let d = 0; d < 10; d++) { const [x, y] = idb(c, d), o = offAt(x, y, idOff), up = d === 0 ? 3.6 : ID.dy / 2, dn = d === 9 ? 3.6 : ID.dy / 2; r.push(bubbleScore((X, Y) => pxBase(X + o[0], Y + o[1]), x, y, innerID, up, dn));
+    if (glareAt((X, Y) => pxG(X + o[0], Y + o[1]), x, y, innerID, up, dn, gOn)) glare.ids.add(c); } ids.push(r); }
+  return { items, ids, Lo, glare };
 }
 function median(a) { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] || 0; }
 // Otsu split of the sheet's bubble scores -> typical empty and typical filled darkness.
@@ -260,16 +297,19 @@ function multi(z, T) {
 function decide(sc, a, sens) {
   const T = thresholds(sens), all = []; sc.items.forEach((r, i) => { if (!(a.items[i].t === 'P' && a.saMode === 'screen')) all.push(...r); }); sc.ids.forEach(r => all.push(...r));
   const { base, top } = calibrate(all), z = v => (v - base) / (top - base);
-  const digits = sc.ids.map(r => { const res = single(r.map(z), T); return res.v.length ? res.v[0] : null; });
+  const gl = sc.glare || { items: new Set(), ids: new Set() };
+  const digits = sc.ids.map((r, c) => { if (gl.ids.has(c)) return null; const res = single(r.map(z), T); return res.v.length ? res.v[0] : null; });
   const resp = [], issues = [];
   a.items.forEach((it, i) => { if (it.t === 'P' && a.saMode === 'screen') { resp[i] = null; return; } const zs = sc.items[i].map(z); const res = it.t === 'S' ? multi(zs, T) : single(zs, T);
-    if (res.is) { resp[i] = null; issues.push({ i, is: res.is, sug: res.sug }); } else resp[i] = res.v; });
+    if (gl.items.has(i)) { resp[i] = null; issues.push({ i, is: 'glare', sug: res.v.length ? res.v : res.sug }); }
+    else if (res.is) { resp[i] = null; issues.push({ i, is: res.is, sug: res.sug }); } else resp[i] = res.v; });
   return { digits, id: digits.every(d => d !== null) ? digits.join('') : null, resp, issues, base, top };
 }
 // Combine several camera frames of the same sheet: average each bubble's darkness.
 function fuseScores(list) {
   if (list.length === 1) return list[0]; const avg = rows => rows[0].map((r, i) => r.map((_, k) => rows.reduce((s, x) => s + x[i][k], 0) / rows.length));
-  return { items: avg(list.map(x => x.items)), ids: avg(list.map(x => x.ids)), Lo: list[0].Lo };
+  const glare = { items: new Set(list.flatMap(x => x.glare ? [...x.glare.items] : [])), ids: new Set(list.flatMap(x => x.glare ? [...x.glare.ids] : [])) };   // glare in any frame
+  return { items: avg(list.map(x => x.items)), ids: avg(list.map(x => x.ids)), Lo: list[0].Lo, glare };
 }
 // Sharpness of a frame (mean gradient over the QR area): low when the sheet is moving or out of focus.
 function sharpness(img, q) {
@@ -334,5 +374,5 @@ function locateSmart(img, qrHint, opt = {}) {
   if (!loc.ok) loc.pageFound = !!pg;
   return loc;
 }
-window.SS = Object.assign(window.SS, { qrNearCorners, qrSmall, readWritten, norm8, classify, locateSmart, locate, scoreBubbles, decide, fuseScores, sharpness, findQR, itemCrop, idCrop, pageCrop, parseQR, qrCorners, thresholds, cropCanvas, offFor, _ap: ap, _comps: components });
+window.SS = Object.assign(window.SS, { cornersLive, qrFromCorners, qrNearCorners, qrSmall, readWritten, norm8, classify, locateSmart, locate, scoreBubbles, decide, fuseScores, sharpness, findQR, itemCrop, idCrop, pageCrop, parseQR, qrCorners, thresholds, cropCanvas, offFor, _ap: ap, _comps: components });
 })();
