@@ -41,6 +41,7 @@ const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split
     await p.click('#cam-toggle');
     // results + export
     await p.click('nav [data-v=results]'); ok(await p.isVisible('text=Question analysis'), 'results show');
+    await p.evaluate(() => __T.show('settings')); ok(!(await p.textContent('#v-settings')).includes('Check for a new version'), 'web version has no update check (it updates from the site)'); await p.evaluate(() => __T.show('results'));
     for (const c of await p.$$('[data-csv]')) if (await c.getAttribute('data-csv') !== 'aeries') await c.evaluate(e => { if (e.checked) e.click(); });   // DOM click: on a 412px screen the sticky header sits over the checkbox const dl = p.waitForEvent('download'); await p.click('[data-x=savecsv]'); const d = await dl; const csv = fs.readFileSync(await d.path(), 'utf8'); ok(/^\ufeff?Stu Id,Score/.test(csv) && /424242,/.test(csv), 'Aeries CSV downloads with the score');
     // persistence + backup file round trip
     await p.reload(); await p.waitForFunction(() => window.__T && window.__T.S); await p.waitForTimeout(500);

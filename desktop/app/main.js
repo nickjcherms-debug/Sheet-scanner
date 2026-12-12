@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, session, Menu, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, Menu, safeStorage, net } = require('electron');
 const http = require('http');
 const crypto = require('crypto');
 const path = require('path');
@@ -188,6 +188,19 @@ handle('pdf:buffer', async html => { const { w, cleanup } = await renderDoc(html
 handle('print', async html => {
   const { w, cleanup } = await renderDoc(html);
   return new Promise(res => w.webContents.print({ silent: false, printBackground: true, margins: { marginType: 'none' }, pageSize: 'Letter' }, (ok, why) => { cleanup(); if (!ok && why && why !== 'cancelled') log('warn', 'print: ' + why); res(ok); }));
+});
+// Updates (Windows app only): download the installer from this repository's GitHub release and run it. The installer
+// is per-user and keeps the data folder, so assessments and scores survive. Only this repo's release files are accepted.
+const UPDATE_URL = /^https:\/\/github\.com\/nickjcherms-debug\/Sheet-scanner\/releases\/download\/v[\d.]+\/[^/]+\.exe$/i;
+handle('update:install', async (url, name, size) => {
+  if (!UPDATE_URL.test(url) || !/^Sheet[ .]Scanner[ .]Setup[ .][\d.]+\.exe$/i.test(name)) return { ok: false, error: 'That download is not a Sheet Scanner release.' };
+  if (process.platform !== 'win32') return { ok: false, error: 'Automatic install works on Windows only. Use the release page.' };
+  const r = await net.fetch(url); if (!r.ok) return { ok: false, error: `The download failed (${r.status}).` };
+  const buf = Buffer.from(await r.arrayBuffer()); if (size && buf.length !== size) return { ok: false, error: 'The download was incomplete. Try again.' };
+  if (buf.slice(0, 2).toString() !== 'MZ') return { ok: false, error: 'The download is not a Windows program.' };
+  const file = path.join(app.getPath('temp'), name.replace(/\s+/g, ' ')); fs.writeFileSync(file, buf);
+  require('child_process').spawn(file, [], { detached: true, stdio: 'ignore' }).unref();
+  setTimeout(() => app.quit(), 800); return { ok: true };
 });
 // Copier folder: poll (works on network shares, where file events are unreliable); a file is sent once its size stops changing.
 const WATCH = { dir: null, timer: null, sizes: new Map(), sent: new Set() }, SCAN_EXT = /\.(pdf|png|jpe?g)$/i, DONE = 'Read by Sheet Scanner';

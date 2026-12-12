@@ -95,6 +95,17 @@ const mkA = (n, extra) => ({ id: 'F' + Math.random().toString(36).slice(2, 7).to
   const smp = await w.evaluate(() => { const s = __T.LOG[0]; return { id: s.id, done: !!s.done, issues: (s.issues || []).length, sc: s.score }; });
   ok(smp.id === '246810' && (smp.done || smp.issues > 0), `sample scan read (ID ${smp.id}, ${smp.done ? 'scored ' + smp.sc.s + '/' + smp.sc.p : smp.issues + ' to review'})`);
 
+  console.log('8. Updates from GitHub releases (Windows app only)');
+  await w.route('https://api.github.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ tag_name: 'v9.9.9', draft: false, prerelease: false, html_url: 'https://github.com/nickjcherms-debug/Sheet-scanner/releases/tag/v9.9.9',
+    assets: [{ name: 'Sheet.Scanner.Setup.9.9.9.exe', size: 1000, browser_download_url: 'https://github.com/nickjcherms-debug/Sheet-scanner/releases/download/v9.9.9/Sheet.Scanner.Setup.9.9.9.exe' }] }]) }));
+  await w.evaluate(() => __T.show('settings')); await w.click('#s-updnow'); await w.waitForTimeout(800);
+  const up = await w.textContent('#v-settings'); ok(/Version 9\.9\.9 is available/.test(up) && /Release page/.test(up), 'Settings shows the newer GitHub release');
+  const bad = await w.evaluate(() => window.api.updateInstall('https://evil.example.com/Sheet.Scanner.Setup.9.9.9.exe', 'Sheet.Scanner.Setup.9.9.9.exe', 1000));
+  ok(bad && !bad.ok && /not a Sheet Scanner release/.test(bad.error), 'installer downloads from anywhere but this repo\'s releases are refused');
+  const good = await w.evaluate(() => window.api.updateInstall('https://github.com/nickjcherms-debug/Sheet-scanner/releases/download/v9.9.9/Sheet.Scanner.Setup.9.9.9.exe', 'Sheet.Scanner.Setup.9.9.9.exe', 1000));
+  ok(good && !good.ok && /Windows only/.test(good.error), 'a real release file is accepted, and on Linux the app points to the release page instead');
+  await w.unroute('https://api.github.com/**');
+
   ok(w.errs.length === 0, 'no page errors: ' + w.errs.join(' | '));
   await app.close();
   const s = summary(); console.log(`\n${s.pass} passed, ${s.fail} failed`); process.exit(s.fail ? 1 : 0);

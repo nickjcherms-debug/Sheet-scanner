@@ -822,7 +822,8 @@ async function renderSettings() {
      <div class="help"><b>If the camera isn't working</b><ol><li>Unplug the document camera, wait five seconds, and plug it into a different USB port. The app notices on its own.</li><li>Close Zoom, Teams, OBS or the Windows Camera app; only one app can use a camera at a time.</li><li>In Windows privacy settings, turn on <i>Camera access</i> and <i>Let desktop apps access your camera</i>.</li><li>If the camera has its own software (e.g. IPEVO Visualizer), close it before scanning.</li><li>Still stuck: upload copier scans on the Scan tab instead.</li></ol></div></div>
    ${api.watchStart ? `<div class="panel"><h3>Copier scan folder</h3><p class="note" style="margin-top:0">Set the copier to scan to a folder, then pick that folder here. While Sheet Scanner is open, new PDFs and photos in it are read automatically and then moved into a "Read by Sheet Scanner" folder inside it.</p>
      <div class="row">${st.watchDir ? `<span class="pill" title="${esc(st.watchDir)}">${esc(st.watchDir.length > 48 ? '…' + st.watchDir.slice(-46) : st.watchDir)}</span><button class="btn small" id="s-watchoff">Stop</button>` : ''}<button class="btn small" id="s-watch">${st.watchDir ? 'Change folder' : 'Choose folder'}</button></div></div>` : ''}
-   ${WEB ? '' : `<div class="panel"><h3>Updates</h3><label class="chk"><input type="checkbox" id="s-upd"${st.updCheck !== false ? ' checked' : ''}> Check for a new version when this computer is online</label><p class="note">Sheet Scanner works fully offline; this only looks at the download page.${UPD ? ` <b>Version ${esc(UPD.v)} is available.</b> <a href="${esc(UPD.url)}" target="_blank" rel="noopener">Download it</a>` : ''}</p></div>`}
+   ${WEB ? '' : `<div class="panel"><h3>Updates</h3><label class="chk"><input type="checkbox" id="s-upd"${st.updCheck !== false ? ' checked' : ''}> Check for a new version when this computer is online</label><p class="note">Sheet Scanner works fully offline; this only reads the list of releases on GitHub. Updates keep all your assessments and scores.</p>
+     <div class="row">${UPD ? `<b>Version ${esc(UPD.v)} is available.</b>${UPD.exe ? `<button class="btn small primary" id="s-updgo">Download and install</button>` : ''}<a href="${esc(UPD.url)}" target="_blank" rel="noopener">Release page</a>` : `<span class="note">${UPDCHECKED ? `You have the newest version (${esc(INFO.version || '')}).` : ''}</span>`}<button class="btn small" id="s-updnow">Check now</button></div></div>`}
    <div class="panel"><h3>Reading</h3>
      <label class="f">Mark sensitivity: <span id="s-sensv">${sensLabel(st.sens)}</span><input type="range" id="s-sens" min="-3" max="3" step="1" value="${st.sens}"></label>
      <p class="note">Raise it if light pencil marks are being sent to Review; lower it if erasures are counted as answers.</p>
@@ -860,6 +861,9 @@ SV.addEventListener('click', async e => { const t = e.target.closest('button'); 
   switch (t.id) {
     case 's-rescan': await listDevices(); await probe(); renderSettings(); break;
     case 's-watch': { const d = await api.watchChoose(); if (!d) break; if (await api.watchStart(d)) { settings().watchDir = d; save(); watchNote(); renderSettings(); toast('Watching the copier folder. New scans are read automatically.'); } else toast('That folder could not be opened'); break; }
+    case 's-updnow': await checkUpdate(true); break;
+    case 's-updgo': { if (!UPD || !UPD.exe) break; await api.backup('before-update'); t.disabled = true; t.textContent = 'Downloading…'; toast(`Downloading Sheet Scanner ${UPD.v} (${Math.round(UPD.exe.size / 1048576)} MB). The installer opens when it's done and Sheet Scanner closes.`, 9000);
+      const r = await api.updateInstall(UPD.exe.url, UPD.exe.name, UPD.exe.size); if (!r || !r.ok) { t.disabled = false; t.textContent = 'Download and install'; toast((r && r.error) || 'The download failed. Try again, or use the release page.', 8000); } break; }
     case 's-watchoff': await api.watchStop(); delete settings().watchDir; save(); watchNote(); renderSettings(); toast('Stopped watching the copier folder'); break;
     case 's-test': show('scan'); if (!CAM.stream) startCam(); break;
     case 's-privacy': api.openCameraPrivacy(); break;
@@ -876,11 +880,13 @@ SV.addEventListener('click', async e => { const t = e.target.closest('button'); 
   } });
 
 /* optional update check (desktop): compares this version with the latest GitHub release when online */
-let UPD = null; const RELEASES = 'https://api.github.com/repos/nickjcherms-debug/Sheet-scanner/releases?per_page=5';   // the list (not /latest) answers 200 even before the first release
+let UPD = null, UPDCHECKED = false; const RELEASES = 'https://api.github.com/repos/nickjcherms-debug/Sheet-scanner/releases?per_page=5';   // the list (not /latest) answers 200 even before the first release
 const newer = (x, y) => { const p = v => String(v).replace(/^v/, '').split(/[.-]/).map(n => parseInt(n, 10) || 0); const a = p(x), b = p(y); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); return false; };
-async function checkUpdate() { if (WEB || settings().updCheck === false || !navigator.onLine || !INFO.version) return;
-  try { const r = await fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json' } }); if (!r.ok) return; const j = (await r.json()).find(x => !x.draft && !x.prerelease); if (!j) return;
-    if (j.tag_name && newer(j.tag_name, INFO.version)) { UPD = { v: j.tag_name.replace(/^v/, ''), url: j.html_url }; toast(`Sheet Scanner ${UPD.v} is available. See Settings > Updates.`, 8000); if (CURVIEW === 'settings') renderSettings(); } } catch (e) { /* offline or blocked: ignore */ } }
+// Only the Windows app checks (the web and Android versions update through GitHub Pages).
+async function checkUpdate(asked) { if (WEB || (!asked && settings().updCheck === false) || !navigator.onLine || !INFO.version) { if (asked) toast('This computer is offline'); return; }
+  try { const r = await fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json' } }); if (!r.ok) return; UPDCHECKED = true; const j = (await r.json()).find(x => !x.draft && !x.prerelease); if (!j) { if (asked) renderSettings(); return; }
+    const exe = (j.assets || []).find(x => /^Sheet[ .]Scanner[ .]Setup[ .].*\.exe$/i.test(x.name));
+    if (j.tag_name && newer(j.tag_name, INFO.version)) { UPD = { v: j.tag_name.replace(/^v/, ''), url: j.html_url, exe: exe && INFO.platform === 'win32' ? { url: exe.browser_download_url, name: exe.name, size: exe.size } : null }; toast(`Sheet Scanner ${UPD.v} is available. See Settings > Updates.`, 8000); if (CURVIEW === 'settings') renderSettings(); } else if (asked) renderSettings(); } catch (e) { if (asked) toast('Could not reach GitHub to check for updates'); } }
 /* startup device check: open the preferred camera briefly to confirm it works */
 async function probe() {
   if (!navigator.mediaDevices) { CAM.state = 'none'; chip(); return; }
