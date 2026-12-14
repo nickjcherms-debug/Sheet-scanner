@@ -18,7 +18,7 @@ const put = (k, v, store = 'kv') => tx(store, 'readwrite', s => s.put(v, k));
 const del = (k, store = 'kv') => tx(store, 'readwrite', s => s.delete(k));
 const keys = store => tx(store, 'readonly', s => s.getAllKeys());
 // ---- state helpers ----
-const empty = () => ({ version: 2, assessments: [], templates: [], results: {}, rosters: [], settings: {}, deleted: { a: {}, t: {}, r: {}, ro: {} } });
+const empty = () => ({ version: 2, assessments: [], templates: [], results: {}, rosters: [], bank: [], common: {}, settings: {}, deleted: { a: {}, t: {}, r: {}, ro: {}, b: {} } });
 const valid = s => s && typeof s === 'object' && Array.isArray(s.assessments) && s.results && typeof s.results === 'object';
 function normalize(s) { const e = empty(); for (const k of Object.keys(e)) if (s[k] == null) s[k] = e[k]; for (const k of Object.keys(e.deleted)) if (!s.deleted[k]) s.deleted[k] = {}; return s; }
 const pad = n => String(n).padStart(2, '0');

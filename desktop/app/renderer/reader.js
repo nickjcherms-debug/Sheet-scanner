@@ -77,17 +77,20 @@ function findMarkers(comps, qr, w, h) {
     }
     if (!best || best.err > 9) return null;
     const pts = MK.map((p, i) => best.f[i] || ap(best.H, p[0], p[1]));
-    return { pts, have: best.f.filter(Boolean).length, err: best.err, H: best.f.every(Boolean) ? fitH(MK.concat(QRPAGE), best.f.concat(qc), [1, 1, 1, 1, .35, .35, .35, .35]) : best.H };
+    return { pts, found: best.f.map(Boolean), have: best.f.filter(Boolean).length, err: best.err, H: best.f.every(Boolean) ? fitH(MK.concat(QRPAGE), best.f.concat(qc), [1, 1, 1, 1, .35, .35, .35, .35]) : best.H };
   }
   // No QR: pick four solid squares of similar size forming a page-shaped quadrilateral.
   const mn = Math.min(w, h), cand = comps.filter(c => solid(c, mn / 140, mn / 10) && c.area / (c.bw * c.bh) > .7).sort((a, b) => b.area - a.area).slice(0, 14);
-  const target = (MK[1][0] - MK[0][0]) / (MK[2][1] - MK[0][1]); let best = null;
+  // with a corner hidden, the three visible squares are the biggest blobs; a set of blobs far smaller than them is filled bubbles
+  const target = (MK[1][0] - MK[0][0]) / (MK[2][1] - MK[0][1]), ref = cand.length >= 3 ? cand[2].area : 0; let best = null;
   for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) for (let k = j + 1; k < cand.length; k++) for (let l = k + 1; l < cand.length; l++) {
-    const g = [cand[i], cand[j], cand[k], cand[l]], ar = g.map(c => c.area); if (Math.max(...ar) / Math.min(...ar) > 2.5) continue;
+    const g = [cand[i], cand[j], cand[k], cand[l]], ar = g.map(c => c.area); if (Math.max(...ar) / Math.min(...ar) > 2.5 || Math.min(...ar) < ref * .45) continue;
     const cx = g.reduce((s, c) => s + c.cx, 0) / 4, cy = g.reduce((s, c) => s + c.cy, 0) / 4;
     const o = g.slice().sort((p, q) => Math.atan2(p.cy - cy, p.cx - cx) - Math.atan2(q.cy - cy, q.cx - cx)).map(c => [c.cx, c.cy]);
     if (!convex(o)) continue; const s1 = (dist(o[0], o[1]) + dist(o[2], o[3])) / 2, s2 = (dist(o[1], o[2]) + dist(o[3], o[0])) / 2, ratio = Math.min(s1, s2) / Math.max(s1, s2);
     const size = s1 * s2; if (Math.abs(ratio - target) > .12) continue;
+    // the squares must be the right size for the page they outline (7 mm on a 191.9 mm span): four bubbles on the grid fail this
+    const side = Math.sqrt(ar.reduce((t, x) => t + x, 0) / 4) / Math.min(s1, s2); if (side < .022 || side > .055 || Math.min(s1, s2) < mn * .25) continue;
     if (!best || size > best.size) best = { size, o, s1, s2 }; }
   if (!best) return null;
   // orientation unknown: start at the corner nearest the image's top-left, page portrait
@@ -102,7 +105,7 @@ function cropCanvas(img, H, x0, y0, x1, y1, ppm, off) {
     if (xi < 0 || yi < 0 || xi >= W || yi >= Hh) { out.data[o] = out.data[o + 1] = out.data[o + 2] = 255; } else { const i = (yi * W + xi) * 4; out.data[o] = d[i]; out.data[o + 1] = d[i + 1]; out.data[o + 2] = d[i + 2]; } out.data[o + 3] = 255; }
   ctx.putImageData(out, 0, 0); return c;
 }
-function parseQR(t) { t = (t || '').trim(); let m = /^SG([23]):([A-Z0-9]{6}):([SD])(?::([AB]))?$/.exec(t); if (m) return { id: m[2], layout: m[3], ver: m[4] || '', track: m[1] === '3' }; m = /^SG1:([A-Z0-9]{6})$/.exec(t); return m ? { id: m[1], layout: 'S', ver: '' } : null; }
+function parseQR(t) { t = (t || '').trim(); let m = /^SG([23]):([A-Z0-9]{6}):([SDG])(?::([AB]))?$/.exec(t); if (m) return { id: m[2], layout: m[3], ver: m[4] || '', track: m[1] === '3' }; m = /^SG1:([A-Z0-9]{6})$/.exec(t); return m ? { id: m[1], layout: 'S', ver: '' } : null; }
 // Try harder to find the QR code: full size, then smaller copies (jsQR works best when modules are a few pixels wide).
 // Fast QR search for live video: the code sits near a corner of the page, so look in small windows around each
 // corner of the page outline instead of the whole frame (a full-frame search can take a second on a busy desk).
@@ -128,12 +131,12 @@ function shrink(img, maxSide) { const big = Math.max(img.width, img.height); if 
   const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, c.width, c.height); return { im: x.getImageData(0, 0, c.width, c.height), s }; }
 // Live camera: find the four corner squares on a reduced frame (fast enough to run every tick). With a QR result the
 // corners are matched to it (orientation known, one hidden corner allowed); without one, any page-shaped set of four.
-// Returns { pts (image px, MK order TL TR BL BR), have, noqr } or null.
+// Returns { pts (image px, MK order TL TR BL BR), found (which corners were seen; the rest are placed from the QR code), have, noqr } or null.
 function cornersLive(img, q) {
   const { im, s } = shrink(img, 800), comps = components(toGray(im), im.width, im.height);
   const qs = q && { location: Object.fromEntries(Object.entries(q.location).map(([k, p]) => [k, { x: p.x * s, y: p.y * s }])) };
   const mk = findMarkers(comps, qs, im.width, im.height); if (!mk) return null;
-  return { pts: mk.pts.map(p => [p[0] / s, p[1] / s]), have: mk.have, noqr: !!mk.noqr };
+  return { pts: mk.pts.map(p => [p[0] / s, p[1] / s]), found: mk.found || [true, true, true, true], have: mk.have, noqr: !!mk.noqr };
 }
 // Read the QR code through the corner squares: straighten just the QR area (trying all four orientations, since
 // corners found without a QR code don't know which way is up) and map jsQR's corners back to image pixels.
@@ -320,46 +323,6 @@ function sharpness(img, q) {
 }
 const offFor = (loc, a, i) => { const Lo = LAYOUTS[SS.layoutKey(a)], fb = (loc.offs && loc.offs[Math.floor(i / Lo.rows)]) || [0, 0]; if (!loc.offAt) return fb; const [x, y] = bub(Lo, i, 0); return loc.offAt(x + Lo.bdx, y, fb); };
 function itemCrop(loc, a, i) { const Lo = LAYOUTS[SS.layoutKey(a)], p = itemPos(Lo, i), it = a.items[i]; return cropCanvas(loc.img, loc.H, p.x0 - 1, p.y - Lo.dy / 2, p.x0 + Lo.bx + (it.n - 1) * Lo.bdx + 5, p.y + Lo.dy / 2, Lo.key === 'D' ? 10 : 8, offFor(loc, a, i)).toDataURL('image/jpeg', .85); }
-// Handwritten ID boxes above the bubbles: read each digit with a small neural network (digits.js).
-// Same steps as norm8() in test/train_digits.py: ink box -> padded square -> 8x8 averages -> scale to 0..16.
-function norm8(ink, w, h) {
-  let x0 = w, x1 = -1, y0 = h, y1 = -1, n = 0;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (ink[y * w + x] > .35) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  if (n < 4) return null; x1++; y1++;
-  const cw = x1 - x0, ch = y1 - y0, S = Math.floor(Math.max(cw, ch) * 1.15) + 1, sq = new Float32Array(S * S), oy = (S - ch) >> 1, ox = (S - cw) >> 1;
-  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) sq[(y + oy) * S + x + ox] = ink[(y + y0) * w + x + x0];
-  const out = new Float32Array(64); let mx = 1e-6;
-  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const a0 = Math.floor(i * S / 8), a1 = Math.max(Math.floor((i + 1) * S / 8), a0 + 1), b0 = Math.floor(j * S / 8), b1 = Math.max(Math.floor((j + 1) * S / 8), b0 + 1); let t = 0;
-    for (let a = a0; a < a1; a++) for (let b = b0; b < b1; b++) t += sq[a * S + b]; out[i * 8 + j] = t / ((a1 - a0) * (b1 - b0)); if (out[i * 8 + j] > mx) mx = out[i * 8 + j]; }
-  for (let k = 0; k < 64; k++) out[k] = Math.min(1, Math.max(0, out[k] / mx)) * 16; return out;
-}
-function classify(v) { const M = window.SS_DIGITS; if (!M || !v) return null; const h = M.b1.map((b, j) => { let t = b; const r = M.W1[j]; for (let i = 0; i < 64; i++) t += r[i] * v[i]; return t > 0 ? t : 0; });
-  const z = M.b2.map((b, k) => { let t = b; const r = M.W2[k]; for (let j = 0; j < h.length; j++) t += r[j] * h[j]; return t; }); const m = Math.max(...z), e = z.map(x => Math.exp(x - m)), s = e.reduce((p, q) => p + q, 0);
-  let best = 0; for (let k = 1; k < 10; k++) if (e[k] > e[best]) best = k; return { d: best, p: e[best] / s }; }
-function readWritten(loc) {
-  if (!window.SS_DIGITS || !loc || !loc.H) return null; const ppm = 9, off = loc.idOff || [0, 0], out = [];
-  for (let c = 0; c < 6; c++) { const cx = ID.x + c * ID.dx, x0 = cx - 3.3, y0 = 42, cw = Math.round(6.6 * ppm), ch = Math.round(8.6 * ppm);
-    const can = cropCanvas(loc.img, loc.H, x0, y0, x0 + 6.6, y0 + 8.6, ppm, off), px = can.getContext('2d').getImageData(0, 0, cw, ch).data, g = new Float32Array(cw * ch);
-    for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = Math.min(px[j], px[j + 1], px[j + 2]);
-    const dark = v => v < 150;
-    // find the printed box: the innermost long dark row/column near each side, then look only inside it
-    const rowD = y => { let n = 0; for (let x = 0; x < cw; x++) n += dark(g[y * cw + x]); return n / cw; }, colD = x => { let n = 0; for (let y = 0; y < ch; y++) n += dark(g[y * cw + x]); return n / ch; };
-    let top = -1, bot = ch, lef = -1, rig = cw;
-    for (let y = 0; y < ch * .4; y++) if (rowD(y) > .55) top = y; for (let y = ch - 1; y > ch * .6; y--) if (rowD(y) > .55) bot = y;
-    for (let x = 0; x < cw * .4; x++) if (colD(x) > .55) lef = x; for (let x = cw - 1; x > cw * .6; x--) if (colD(x) > .55) rig = x;
-    if (top < 0 || bot >= ch || lef < 0 || rig >= cw) { out.push(null); continue; }   // box outline not found: don't guess
-    const m = 3, X0 = lef + m, X1 = rig - m, Y0 = top + m, Y1 = bot - m, iw = X1 - X0, ih = Y1 - Y0; if (iw < 10 || ih < 10) { out.push(null); continue; }
-    const inner = []; let lo = 255; for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) { const v = g[y * cw + x]; inner.push(v); if (v < lo) lo = v; }
-    const vals = inner.slice().sort((p, q) => p - q), white = vals[Math.floor(vals.length * .7)];
-    if (white - lo < 45) { out.push(null); continue; }   // empty box
-    const ink = new Float32Array(iw * ih); for (let i = 0; i < ink.length; i++) ink[i] = Math.min(1, Math.max(0, (white - inner[i]) / (white - lo)));
-    // remove leftover bits of the box outline (long straight runs along a row or column), then require real handwriting
-    for (let y = 0; y < ih; y++) { let n = 0; for (let x = 0; x < iw; x++) n += ink[y * iw + x] > .5; if (n > iw * .6) for (let x = 0; x < iw; x++) ink[y * iw + x] = 0; }
-    for (let x = 0; x < iw; x++) { let n = 0; for (let y = 0; y < ih; y++) n += ink[y * iw + x] > .5; if (n > ih * .6) for (let y = 0; y < ih; y++) ink[y * iw + x] = 0; }
-    let inkN = 0; for (let i = 0; i < ink.length; i++) inkN += ink[i] > .5; if (inkN < ink.length * .03 || white - lo < 70) { out.push(null); continue; }
-    const v = norm8(ink, iw, ih); out.push(classify(v)); }
-  return out;
-}
 function idCrop(loc) { return cropCanvas(loc.img, loc.H, 17, 36, 66, 106, 5, loc.idOff).toDataURL('image/jpeg', .85); }
 function pageCrop(loc) { return cropCanvas(loc.img, loc.H, 0, 0, PW, PH, 2).toDataURL('image/jpeg', .8); }
 // Locate with a fallback: if the corner squares or QR code can't be found in the raw picture, find the page
@@ -374,5 +337,5 @@ function locateSmart(img, qrHint, opt = {}) {
   if (!loc.ok) loc.pageFound = !!pg;
   return loc;
 }
-window.SS = Object.assign(window.SS, { cornersLive, qrFromCorners, qrNearCorners, qrSmall, readWritten, norm8, classify, locateSmart, locate, scoreBubbles, decide, fuseScores, sharpness, findQR, itemCrop, idCrop, pageCrop, parseQR, qrCorners, thresholds, cropCanvas, offFor, _ap: ap, _comps: components });
+window.SS = Object.assign(window.SS, { cornersLive, qrFromCorners, qrNearCorners, qrSmall, locateSmart, locate, scoreBubbles, decide, fuseScores, sharpness, findQR, itemCrop, idCrop, pageCrop, parseQR, qrCorners, thresholds, cropCanvas, offFor, _ap: ap, _comps: components });
 })();

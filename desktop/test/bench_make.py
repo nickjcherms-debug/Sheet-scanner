@@ -109,6 +109,12 @@ for s in range(N):
         small = sheet.resize((int(pw), int(ph)), Image.LANCZOS)
         img = perspective(small, outW, outH, quad, tuple(rng.randint(30, 110) for _ in range(3)))
         img = lighting(img, rng.uniform(.1, .4), rng.uniform(.15, .4) if rng.random() < .6 else 0)
+        if mode == 'occl':  # a thumb holding the sheet covers one corner square (not the QR corner)
+            k = rng.choice([0, 2, 3]); P = quad[k]; A = quad[(k + 1) % 4]; B = quad[(k + 3) % 4]
+            ex = ((A[0] - P[0]) / pw, (A[1] - P[1]) / pw); ey = ((B[0] - P[0]) / ph, (B[1] - P[1]) / ph); mm = pw / 215.9
+            tx = P[0] + ex[0] * 12 * mm + ey[0] * 12 * mm; ty = P[1] + ex[1] * 12 * mm + ey[1] * 12 * mm
+            d = ImageDraw.Draw(img); r1, r2 = rng.uniform(11, 15) * mm, rng.uniform(18, 26) * mm
+            d.ellipse([tx - r1, ty - r2 * .6, tx + r1, ty + r2 * 1.4], fill=tuple(int(c * rng.uniform(.8, 1)) for c in (205, 160, 130)))
         img = img.filter(ImageFilter.GaussianBlur(rng.uniform(.4, 1.3)))
         if mode == 'motion': img = motion(img, rng.uniform(5, 12), rng.random() * 6.283)
         if mode == 'glare':  # specular hot spot from a document-camera LED or ceiling light, clipped to white, over the answer area
