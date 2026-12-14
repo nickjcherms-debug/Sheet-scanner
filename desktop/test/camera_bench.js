@@ -18,7 +18,7 @@ const truth = JSON.parse(fs.readFileSync(path.join(SET, 'truth.json'))).filter(t
     await w.click('nav button[data-v=scan]'); await w.click('#cam-toggle'); const t0 = Date.now(); let log = [];
     while (Date.now() - t0 < 9000) { log = await w.evaluate(() => __T.LOG.map(s => ({ id: s.id, resp: s.resp, done: !!s.done, issues: (s.issues || []).map(i => i.is || i.kind) }))); if (log.length) break; await w.waitForTimeout(150); }
     const took = Date.now() - t0; await w.waitForTimeout(1500); log = await w.evaluate(() => __T.LOG.map(s => ({ id: s.id, resp: s.resp, issues: (s.issues || []).map(i => i.is || i.kind) })));
-    const status = await w.textContent('#status'); await app.close();
+    const status = await w.evaluate(() => [...document.querySelectorAll('#status, #status2')].map(e => e.textContent).join(' | ')); await app.close();
     const sh = log[log.length - 1]; let bad = 0;
     if (sh) { fired++; ms.push(took); if (sh.id === t.id) idOk++; if (log.length > 1) twice++;
       t.ans.forEach((k, i) => { const v = sh.resp && sh.resp[i]; if (v == null) return; if (!(k == null ? v.length === 0 : v.length === 1 && v[0] === k)) bad++; }); wrongAns += bad; }

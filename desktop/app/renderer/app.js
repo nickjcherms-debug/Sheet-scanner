@@ -276,19 +276,11 @@ const fname = a => a.name.replace(/[^\w\- ]+/g, '').trim() || a.id;
 
 /* ============ scanning ============ */
 let seq = 0;
-// Student ID: the bubbles are the answer; the handwritten boxes are only a cross-check (never an automatic override).
+// Student ID: read from the bubbles only (the handwritten boxes are for people, not the scanner).
 function idCheck(sh, d, loc) {
-  let w = null; try { w = SS.readWritten && SS.readWritten(loc); } catch (e) { api.log('warn', 'written id ' + e); }
-  const sure = w ? w.map(x => x && x.p >= .97 ? x.d : null) : [], wid = sure.length === 6 && sure.every(x => x !== null) ? sure.join('') : null;
-  const shown = w && w.some(Boolean) ? w.map((x, i) => sure[i] !== null && sure[i] !== undefined ? sure[i] : x ? '?' : '_').join('') : ''; sh.written = shown;
-  const rostered = (S.rosters || []).some(r => r.ids.length), crop = SS.idCrop(loc), note = shown ? ` The handwritten ID looks like ${shown}.` : '';
-  if (!sh.id) { const digits = (d.digits || [null, null, null, null, null, null]).map((x, i) => x !== null && x !== undefined ? x : sure[i] !== undefined ? sure[i] : null);
-    sh.issues.push({ kind: 'id', msg: 'The bubbled student ID could not be read.' + (digits.some((x, i) => x !== null && (d.digits || [])[i] == null) ? ' Digits from the handwritten boxes were filled in; check them.' : note), digits, crop }); return; }
-  if (rostered && !onRoster(sh.id)) { const alt = wid && onRoster(wid) ? wid : null;
-    sh.issues.push({ kind: 'roster', msg: alt ? `Bubbled ID ${sh.id} isn't on any class roster, but the handwritten ID ${alt} is. Check which is right.` : `ID ${sh.id} isn't on any class roster.` + note, val: alt || sh.id, crop }); return; }
-  if (wid && wid !== sh.id && rostered && onRoster(wid)) { sh.issues.push({ kind: 'roster', msg: `The bubbles say ${sh.id}, but the handwritten ID reads ${wid}, and both are on a roster. Check which is right.`, val: sh.id, crop }); return; }
-  const differ = sure.filter((x, i) => x !== null && x !== undefined && String(x) !== sh.id[i]).length;
-  if (!rostered && differ >= 2) sh.issues.push({ kind: 'roster', msg: `The bubbles say ${sh.id}, but the handwritten ID looks like ${shown}. Check which is right.`, val: sh.id, crop });
+  const crop = SS.idCrop(loc), rostered = (S.rosters || []).some(r => r.ids.length);
+  if (!sh.id) { sh.issues.push({ kind: 'id', msg: 'The bubbled student ID could not be read.', digits: d.digits || [null, null, null, null, null, null], crop }); return; }
+  if (rostered && !onRoster(sh.id)) sh.issues.push({ kind: 'roster', msg: `ID ${sh.id} isn't on any class roster.`, val: sh.id, crop });
 }
 function onRoster(id) { const rs = S.rosters || []; return !rs.length || rs.some(r => r.ids.includes(id)); }
 const viewOf = sh => { const a = getA(sh.assign); return a ? SS.versionView(a, sh.ver === 'B' ? 'B' : 'A') : null; };
@@ -337,6 +329,8 @@ function processFrames(frames, src, opt = {}) {
   else if (a && loc.code.ver === 'B' && !a.vB) { sh.issues.push({ kind: 'manual', msg: 'This is a version B sheet, but version B has since been turned off for this assessment. Enter it by hand.', thumb: SS.pageCrop(loc), aid: a.id, ver: 'A', id: '', ans: [] }); }
   else if (!a) { sh._loc = loc; sh.issues.push({ kind: 'assign', msg: loc.code ? `Sheet code ${loc.code.id} isn't one of the assessments on this computer. Choose which assessment this is.` : 'The QR code could not be read. Choose which assessment this is.', aid: S.cur, ver: (loc.code && loc.code.ver) || 'A', crop: SS.pageCrop(loc) }); }
   else { grade(sh, use, a, loc.code.ver);
+    // a hidden corner is placed from the QR code; the marks printed beside the answer rows must then confirm the alignment
+    if (opt.live && use.some(l => l.markers < 4) && !(loc.code.track && use.every(l => l.trk && l.trk.size >= SS.trackRows(a).length * .8))) return { fail: 'Only 3 corner squares are in view and the marks beside the answer rows could not confirm the alignment. Show all four corners.' };
     if (opt.live && (opt.glareTry || 0) < 3 && sh.issues.some(x => x.is === 'glare')) return { fail: 'Glare is washing out part of the sheet. Tilt the sheet or the camera, or move the lamp.', glare: true };
     if (sh.unreliable) { if (opt.live) return { fail: 'The sheet could not be lined up reliably.' };
       sh.issues = [{ kind: 'manual', msg: (loc.srcPpm || loc.ppm) < 2.6 ? 'This photo was taken too far away to read the bubbles reliably. Retake it closer (the sheet should fill most of the picture), or enter it by hand.' : 'This sheet could not be lined up reliably (folded, cut off, or blurry). Rescan it, or enter it by hand.', thumb: SS.pageCrop(loc), aid: a.id, ver: sh.ver || 'A', id: sh.id || '', ans: (sh.resp || []).map(r => r || []) }]; } }
@@ -423,10 +417,32 @@ function drawOv(q, w, h, col) { const r = ov.getBoundingClientRect(); ov.width =
   const poly = (pts, lw, fill) => { if (fl) pts = pts.map(p => [w - p[0], p[1]]); c.beginPath(); pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](ox + p[0] * s, oy + p[1] * s)); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } c.lineWidth = lw; c.stroke(); };
   c.strokeStyle = col; c.lineJoin = 'round';
   if (q.location) { poly(SS.qrCorners(q.location), 4); return; }
-  if (q.corners) { const P = q.corners, ord = [P[0], P[1], P[3], P[2]]; poly(ord, 3, col === '#3fbf75' ? 'rgba(63,191,117,.12)' : 'rgba(233,162,59,.10)');
-    const r = Math.max(7, Math.hypot(P[0][0] - P[1][0], P[0][1] - P[1][1]) * s * 7 / 191.9 * .9);   // corner squares are 7 mm
-    P.forEach(p => { let x = p[0]; if (fl) x = w - x; c.lineWidth = 3; c.strokeStyle = col; c.strokeRect(ox + x * s - r, oy + p[1] * s - r, 2 * r, 2 * r); }); return; }
+  if (q.corners) { const P = q.corners, ord = [P[0], P[1], P[3], P[2]], G = '#3fbf75', O = '#e9a23b', found = q.found || [true, true, true, true];
+    targetFrame(c, ox, oy, w * s, h * s);
+    poly(ord, 2, col === G ? 'rgba(63,191,117,.12)' : 'rgba(233,162,59,.10)');
+    const r = Math.max(9, Math.hypot(P[0][0] - P[1][0], P[0][1] - P[1][1]) * s * 7 / 191.9 * .75);   // corner squares are 7 mm
+    // green with a check = a corner square confirmed by the QR code; orange = seen but not yet confirmed; dashed = hidden, placed from the QR code
+    P.forEach((p, i) => { const x = ox + (fl ? w - p[0] : p[0]) * s, y = oy + p[1] * s, ok = found[i] && q.qr; c.lineWidth = 4; c.strokeStyle = ok ? G : O; c.setLineDash(found[i] ? [] : [6, 5]);
+      c.strokeRect(x - r, y - r, 2 * r, 2 * r); c.setLineDash([]);
+      if (ok) { c.beginPath(); c.moveTo(x - r * .45, y); c.lineTo(x - r * .1, y + r * .35); c.lineTo(x + r * .5, y - r * .4); c.lineWidth = 3; c.stroke(); } });
+    const n = found.filter(Boolean).length, lab = q.qr ? `Corners ${n}/4  ·  QR ✓` : `Corners ${n}/4  ·  finding the QR code…`; c.font = '600 15px system-ui,sans-serif'; const tw = c.measureText(lab).width;
+    c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(10, 10, tw + 20, 28); c.fillStyle = n >= 3 && q.qr ? G : O; c.fillText(lab, 20, 29);
+    if (q.prog > 0) { const cx = ox + (fl ? w - (P[0][0] + P[3][0]) / 2 : (P[0][0] + P[3][0]) / 2) * s, cy = oy + (P[0][1] + P[3][1]) / 2 * s, R = 30;
+      c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fillStyle = 'rgba(0,0,0,.45)'; c.fill(); c.lineWidth = 6; c.strokeStyle = 'rgba(255,255,255,.25)'; c.stroke();
+      c.beginPath(); c.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, q.prog)); c.strokeStyle = G; c.lineCap = 'round'; c.stroke(); c.lineCap = 'butt'; }
+    return; }
   poly(q.pts, 5, col === '#3fbf75' ? 'rgba(63,191,117,.14)' : 'rgba(233,162,59,.12)'); if (q.qr && q.pts !== q.qr) poly(q.qr, 2); }
+// Target frame: where a letter-size sheet should sit, with ghost boxes at its four corner squares.
+function targetFrame(c, ox, oy, W, H) { const k = Math.min(W * .9 / 215.9, H * .92 / 279.4), fw = 215.9 * k, fh = 279.4 * k, x0 = ox + (W - fw) / 2, y0 = oy + (H - fh) / 2;
+  c.save(); c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 2; c.setLineDash([10, 8]); c.strokeRect(x0, y0, fw, fh); c.setLineDash([]); c.strokeStyle = 'rgba(255,255,255,.35)';
+  SS.MK.forEach(([mx, my]) => c.strokeRect(x0 + (mx - 3.5) * k, y0 + (my - 3.5) * k, 7 * k, 7 * k)); c.restore(); }
+// Freeze on capture: hold the captured picture on screen with the result, then go back to the live view.
+function freezeOv(img, text, ok) { const r = ov.getBoundingClientRect(); ov.width = r.width; ov.height = r.height; const c = ov.getContext('2d'), s = Math.min(ov.width / img.width, ov.height / img.height), w = img.width * s, h = img.height * s, x = (ov.width - w) / 2, y = (ov.height - h) / 2;
+  const t = document.createElement('canvas'); t.width = img.width; t.height = img.height; t.getContext('2d').putImageData(img, 0, 0);
+  c.save(); if ($('#cam-flip').checked) { c.translate(ov.width, 0); c.scale(-1, 1); } c.drawImage(t, x, y, w, h); c.restore();
+  c.lineWidth = 8; c.strokeStyle = ok === true ? '#3fbf75' : ok === false ? '#d9534f' : '#e9a23b'; c.strokeRect(x + 4, y + 4, w - 8, h - 8);
+  c.font = '700 22px system-ui,sans-serif'; const tw = c.measureText(text).width; c.fillStyle = 'rgba(0,0,0,.7)'; c.fillRect(ov.width / 2 - tw / 2 - 16, y + h / 2 - 24, tw + 32, 44); c.fillStyle = '#fff'; c.fillText(text, ov.width / 2 - tw / 2, y + h / 2 + 6);
+  CAM.freezeUntil = Date.now() + 1100; }
 // Sounds: a camera-shutter click on capture, then a rising chirp (scored), a single low tone (needs review) or a double low buzz (repeat / not counted).
 let actx; const soundOn = () => settings().sound !== false;
 function tone(f, t0, dur, vol = .08, type = 'sine') { const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, actx.currentTime + t0); g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + t0 + dur); o.connect(g).connect(actx.destination); o.start(actx.currentTime + t0); o.stop(actx.currentTime + t0 + dur + .02); }
@@ -442,15 +458,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const HOLD = { prev: null, still: 0, sharpMax: 0, noQR: 0, kind: '', full: 0, q: null };
 async function burstRead(img0, q0) {
   const frames = [{ img: img0, q: q0 }];
-  for (let k = 0; k < 1; k++) { await sleep(130); const im = grab(); if (!im) break; const c = SS.cornersLive(im, null), q = c && SS.qrFromCorners(im, c.pts); if (q) frames.push({ img: im, q }); }
+  for (let k = 0; k < 1; k++) { await sleep(130); const im = grab(); if (!im) break; const c = SS.cornersLive(im, q0), q = c && SS.qrFromCorners(im, c.pts); if (q) frames.push({ img: im, q }); }
   shutter();
   const sh = processFrames(frames, 'Camera', { live: true, glareTry: CAM.glareTry });
-  if (sh.fail) { CAM.glareTry = sh.glare ? (CAM.glareTry || 0) + 1 : 0; setStatus(sh.glare ? 'Glare on the sheet' : 'Hold the sheet flat and still', 'bad', sh.fail + (sh.glare ? '' : ' Keep all four corner squares in view.')); return false; }
+  if (sh.fail) { CAM.glareTry = sh.glare ? (CAM.glareTry || 0) + 1 : 0; setStatus(sh.glare ? 'Glare on the sheet' : 'Hold the sheet flat and still', 'bad', sh.fail + (sh.glare ? '' : ' Keep the corner squares in view.')); return false; }
   CAM.glareTry = 0;
   CAM.armed = false;
   // the sheet that was just read, nudged or picked up again: ignore quietly
   if (sh.rejected && sh.dupSame && CAM.last && CAM.last.id === sh.id && Date.now() - CAM.last.t < 30000) { setStatus(`ID ${sh.id} already read`, 'ok', 'Slide in the next sheet.'); CAM.last.t = Date.now(); if (LOG[0] === sh) { LOG.shift(); tally.x--; renderLog(); } return true; }
   CAM.last = { id: sh.id, t: Date.now() }; flash(); beep(sh.rejected ? 'dup' : sh.issues.length ? 'review' : 'ok');
+  freezeOv(img0, sh.rejected ? `ID ${sh.id}: not counted` : sh.issues.length ? `Needs review (${sh.issues.length})` : `ID ${sh.id}  ·  ${sh.score.s} / ${sh.score.p}`, sh.rejected ? false : sh.issues.length ? null : true);
   if (sh.rejected) setStatus(sh.dupSame ? `ID ${sh.id} already scanned` : `ID ${sh.id}: repeat not counted`, 'bad', sh.dupSame ? 'This exact sheet was already read. Slide in the next one.' : `This student already has ${sh.score.s} / ${sh.score.p}. Change "Repeat sheets" in Settings to replace scores instead.`);
   else if (sh.issues.length) setStatus(`Needs review (${sh.issues.length})`, 'bad', 'Saved to Review. Remove this sheet and slide in the next one.');
   else setStatus(`ID ${sh.id}: ${sh.score.s} / ${sh.score.p}`, 'ok', 'Scored. Remove this sheet and slide in the next one.' + (sh.lowres ? ' Tip: the sheet looks small; move the camera closer for more reliable reading.' : ''));
@@ -460,32 +477,36 @@ async function burstRead(img0, q0) {
 // and capture only when all four corners are in view and the sheet is big enough, still and sharp.
 const MINPPM = 2.2;   // below about 2.2 camera pixels per mm bubbles are too small to read safely (720p benchmark: 2.2-2.5 px/mm read with no silent errors; 2.6 shut out 720p document cameras entirely)
 function guide(msg, why) { setStatus(msg, '', why); }
-function tick() { clearTimeout(CAM.timer); if (!CAM.stream) return; CAM.timer = setTimeout(async () => { if (CAM.busy || !$('#cam-auto').checked) { tick(); return; } CAM.busy = true;
+const STILL = 3;   // ticks (~0.6 s) the sheet must hold still; the countdown ring fills over them
+function tick() { clearTimeout(CAM.timer); if (!CAM.stream) return; CAM.timer = setTimeout(async () => { if (CAM.busy || !$('#cam-auto').checked || Date.now() < (CAM.freezeUntil || 0)) { tick(); return; } CAM.busy = true;
   try { const img = grab(1280); if (img) { const sc = img.width / video.videoWidth;   // detection runs on the reduced frame; sc converts to full-frame pixels
     // 1) the four black corner squares (fast, on a reduced frame); 2) the QR code read through them, straightened.
     // An empty desk finds no corners, so nothing slower runs. If a corner is hidden (or the corners found don't lead to a QR code), look for the QR code on a reduced frame now and then.
     // The last QR code found is reused while the corners still match it, so a slow find on one tick isn't lost on the next.
     const c0 = SS.cornersLive(img, null); let q = (c0 && SS.qrFromCorners(img, c0.pts)) || HOLD.q;
-    if (!q && ++HOLD.full % 3 === 0) q = SS.qrSmall(img, 1280);
+    // every third tick without a QR code, search a full-resolution frame (a small QR code is unreadable on the reduced one)
+    if (!q && ++HOLD.full % 3 === 0) { const full = grab(1920), k = img.width / full.width, fq = full && SS.qrSmall(full, 1920);
+      if (fq) { q = fq; for (const n of Object.keys(q.location)) q.location[n] = { x: q.location[n].x * k, y: q.location[n].y * k }; } }
     const cq = q && SS.cornersLive(img, q), cn = cq || c0; HOLD.q = cq ? q : null; if (!cq) q = null;
     if (!cn) { drawOv(null); CAM.miss++; HOLD.prev = null; HOLD.still = 0; if (CAM.miss >= 1 && !CAM.armed) { CAM.armed = true; HOLD.sharpMax = 0; }
-      if (CAM.armed && CAM.miss >= 3) guide(q ? 'Show all four corner squares' : 'Point the camera at an answer sheet', 'Keep the whole sheet, with all four black corner squares, in view.'); }
+      if (CAM.armed && CAM.miss >= 3) guide(q ? 'Show all four corner squares' : 'Point the camera at an answer sheet', 'Keep the whole sheet in view: at least three of the black corner squares, and the QR code.'); }
     else { CAM.miss = 0; const P = cn.pts, d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), width = (d(P[0], P[1]) + d(P[2], P[3])) / 2;
       const move = HOLD.prev ? P.reduce((t, p, i) => t + d(p, HOLD.prev[i]), 0) / 4 / width : 1; HOLD.prev = P;
       HOLD.still = move < .006 ? HOLD.still + 1 : 0;
       if (!CAM.armed && move > .08 && move < 1) { CAM.armed = true; HOLD.sharpMax = 0; }   // a new sheet slid in over the old one
       const sharp = q ? SS.sharpness(img, q) : 0; if (q) HOLD.sharpMax = Math.max(HOLD.sharpMax * .97, sharp);
-      const all4 = cn.have === 4, small = width / sc / 191.9 < MINPPM, steady = HOLD.still >= 2, focused = q && sharp >= HOLD.sharpMax * .8 && sharp > 4;
-      const good = all4 && !small && steady && focused && !cn.noqr;
-      drawOv({ corners: P, have: cn.found || null, all4 }, img.width, img.height, !CAM.armed || good ? '#3fbf75' : '#e9a23b');
+      // 3 of 4 corners are enough once the QR code is read (the hidden one is placed from it, and the row marks confirm it at read time)
+      const enough = cn.have === 4 || (cn.have === 3 && !!q && !cn.noqr), small = width / sc / 191.9 < MINPPM, steady = HOLD.still >= STILL, focused = q && sharp >= HOLD.sharpMax * .8 && sharp > 4;
+      const good = enough && !small && steady && focused && !cn.noqr, ready = enough && !small && q && !cn.noqr;
+      drawOv({ corners: P, found: cn.found, qr: !!q && !cn.noqr, prog: CAM.armed && ready ? Math.min(HOLD.still, STILL) / STILL * (focused || HOLD.still < STILL ? 1 : .9) : 0 }, img.width, img.height, !CAM.armed || ready ? '#3fbf75' : '#e9a23b');
       if (CAM.armed) {
-        if (!all4) guide(`Show all four corner squares (${cn.have} of 4 found)`, 'Move the sheet or the camera so every black corner square is in the picture.');
+        if (!enough) guide(`Show the corner squares (${cn.have} of 4 found)`, 'Move the sheet or the camera so at least three black corner squares, and the QR code, are in the picture.');
         else if (small) guide('Move closer', 'The sheet is too small in the picture to read the bubbles. Fill more of the view with it.');
         else if (!q || cn.noqr) guide('Move closer', 'The corners are found; the QR code is still too small or blurry to read.');
         else if (!steady) guide('Hold still…', 'Let go of the sheet so it lies flat.');
         else if (!focused) guide('Focusing…', 'Waiting for a sharp picture.');
         else { setStatus('Reading…', '', ''); const full = grab(), k = full.width / img.width;
-          const fq = SS.qrFromCorners(full, P.map(p => [p[0] * k, p[1] * k])) || { data: q.data, location: Object.fromEntries(Object.entries(q.location).map(([n, p]) => [n, { x: p.x * k, y: p.y * k }])) };
+          const fq = SS.qrFromCorners(full, P.map(p => [p[0] * k, p[1] * k])) || SS.qrSmall(full, 1920) || { data: q.data, location: Object.fromEntries(Object.entries(q.location).map(([n, p]) => [n, { x: p.x * k, y: p.y * k }])) };
           await burstRead(full, fq); HOLD.still = 0; } } } } }
   catch (e) { api.log('error', 'tick ' + (e.stack || e)); }
   CAM.busy = false; tick(); }, 200); }
