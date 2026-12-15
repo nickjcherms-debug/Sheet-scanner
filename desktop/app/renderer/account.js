@@ -136,7 +136,7 @@
       <p class="note">Saved in a private Sheet Scanner file in your Google Drive that only this app can open. Scores, answers and rosters are not uploaded. <a href="https://nickjcherms-debug.github.io/Sheet-scanner/privacy.html" target="_blank" rel="noopener">Privacy policy</a></p></div>`;
   };
   function paint() { const el = document.getElementById('acct'); if (el) el.outerHTML = A.panel(); const chip = document.getElementById('acctchip'); if (chip) chip.outerHTML = A.chip(); }
-  A.chip = () => { const a = acc(); return `<button class="acctchip${a ? ' on' : ''}${A.err && a ? ' bad' : ''}" id="acctchip" title="${a ? C.esc(a.email) : 'Sign in with Google'}">${a ? C.esc((a.name || a.email || '?')[0].toUpperCase()) : 'Sign in'}</button>`; };
+  A.chip = () => { const a = acc(); return `<button class="acctchip${a ? ' on' : ''}${A.err && a ? ' bad' : ''}" id="acctchip" title="${a ? C.esc(a.email) : 'Sign in with Google to sync between devices'}">${a ? C.esc((a.name || a.email || '?')[0].toUpperCase()) : '<span class="g" aria-hidden="true">G</span>Sign in'}</button>`; };
   document.addEventListener('click', e => { const id = e.target.closest('button') && e.target.closest('button').id;
     if (id === 'acct-in' || id === 'acct-re') A.signIn(); if (id === 'acct-out') A.signOut(); if (id === 'acct-sync') A.sync('manual').then(ok => ok && C.toast('Synced'));
     if (id === 'acctchip') { if (acc()) document.querySelector('nav [data-v=settings]').click(); else A.signIn(); } });
