@@ -209,3 +209,11 @@ details summary{cursor:pointer;font-weight:600}
 tr.flag td{background:var(--goldsoft)}
 #bank summary{cursor:pointer;font-size:16px}
 .classset{margin-top:10px;font-size:14px}.classset b{font-size:16px}
+/* Account: a gold "Sign in" pill in the header (stands out on the red bar), a round initial once signed in */
+.acctchip{display:inline-flex;align-items:center;gap:8px;border:0;cursor:pointer;font-weight:700;font-size:14px;padding:7px 16px 7px 7px;border-radius:999px;background:var(--gold);color:#2a2410;box-shadow:0 2px 6px rgba(0,0,0,.25);transition:transform .12s,box-shadow .12s,background .12s}
+.acctchip:hover{background:#d6c56a;transform:translateY(-1px);box-shadow:0 4px 10px rgba(0,0,0,.3)}
+.acctchip:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.acctchip.on{width:34px;height:34px;padding:0;justify-content:center;background:#fff;color:var(--brick);font-size:15px}
+.acctchip.bad{box-shadow:0 0 0 3px #ffb3bd}
+.g{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#fff;color:#4285f4;font:800 14px/1 Arial,sans-serif;flex:none}
+.gbtn{display:inline-flex;align-items:center;gap:10px}
